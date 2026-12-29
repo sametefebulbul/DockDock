@@ -60,3 +60,28 @@ workspace.windowAdded.connect(w => {
 workspace.windowList().forEach(track);
 timer.timeout.connect(onTimer);
 timer.start();
+
+function positionDockDock(w) {
+    if (!w || w.deleted || !w.normalWindow || w.resourceClass !== "dockdock" || w.caption !== "DockDock") return;
+
+    const g = w.output && w.output.geometry;
+    const fg = w.frameGeometry;
+    if (!g || !fg) return;
+
+    const margin = 10;
+    const minX = g.x + margin;
+    const maxX = Math.max(minX, g.x + g.width - margin - fg.width);
+    const minY = g.y + margin;
+    const maxY = Math.max(minY, g.y + g.height - margin - Math.max(fg.height, 166));
+
+    const desiredX = Math.round(g.x + (g.width - fg.width) / 2);
+    const desiredY = Math.round(g.y + g.height * 0.18);
+    const x = Math.round(Math.min(Math.max(desiredX, minX), maxX));
+    const y = Math.round(Math.min(Math.max(desiredY, minY), maxY));
+
+    if (Math.round(fg.x) === x && Math.round(fg.y) === y) return;
+    w.frameGeometry = { x, y, width: fg.width, height: fg.height };
+}
+
+workspace.windowAdded.connect(positionDockDock);
+workspace.windowActivated.connect(positionDockDock);

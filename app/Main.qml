@@ -1,68 +1,219 @@
 import QtQuick
-import QtQuick.Layouts
+import QtQuick.Window
+
 Window {
     id: win
-    property bool expanded: false
-    width: 680; height: expanded ? 204 : 86
+    title: "DockDock"
     flags: Qt.Window | Qt.FramelessWindowHint
     color: "transparent"
-    title: "DockDock"
     visible: false
-    Behavior on height { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
-    onActiveChanged: if (!active && visible) closeBar()
-    onClosing: close => { close.accepted = false; closeBar() }
-    function showBar() { field.text = ""; expanded = false; show(); requestActivate(); field.forceActiveFocus() }
-    function closeBar() { field.text = ""; expanded = false; hide() }
-    Shortcut { sequence: "Escape"; onActivated: win.closeBar() }
-    Rectangle {
-        anchors.fill: parent; anchors.margins: 10
-        radius: 24; color: "#e6151720"; border.color: "#33ffffff"
-        ColumnLayout {
-            anchors.fill: parent; anchors.margins: 16; spacing: 12
-            RowLayout {
-                Layout.fillWidth: true; Layout.preferredHeight: 36
-                Layout.minimumHeight: 36; Layout.maximumHeight: 36; spacing: 12
-                Canvas {
-                    Layout.preferredWidth: 28; Layout.preferredHeight: 28; Layout.alignment: Qt.AlignVCenter
-                    onPaint: {
-                        var c = getContext("2d"); c.reset(); c.strokeStyle = "#d7e3ff"; c.lineWidth = 2.5; c.lineCap = "round"
-                        c.beginPath(); c.arc(12, 12, 7, 0, Math.PI * 2); c.moveTo(17, 17); c.lineTo(24, 24); c.stroke()
-                    }
-                }
-                Item {
-                    Layout.fillWidth: true; Layout.preferredHeight: 36
-                    Layout.minimumHeight: 36; Layout.maximumHeight: 36
-                    Text {
-                        anchors.left: parent.left; anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: field.text.length === 0 && field.preeditText.length === 0
-                        text: "DockDock'te ara veya yaz…"; color: "#8affffff"
-                        font: field.font; elide: Text.ElideRight
-                    }
-                    TextInput {
-                        id: field; objectName: "searchInput"
-                        anchors.left: parent.left; anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: Math.ceil(metrics.height) + 4
-                        padding: 0; topPadding: 0; bottomPadding: 0
-                        leftPadding: 0; rightPadding: 0
-                        color: "#f5f7fb"; selectionColor: "#4466ff"
-                        font.family: "Adwaita Sans"; font.pixelSize: 22
-                        verticalAlignment: TextInput.AlignVCenter; clip: true
-                        onTextChanged: win.expanded = text.length > 0
-                        FontMetrics {
-                            id: metrics
-                            font: field.font
-                        }
-                    }
-                }
+
+    readonly property int outerMargin: 10
+    readonly property int maxBarWidth: 694
+    readonly property int collapsedHeight: 2 * outerMargin + 72
+    readonly property int expandedHeight: collapsedHeight + 74
+
+    property alias field: header.field
+    property bool expanded: field.text.trim().length > 0
+    property bool closing: false
+
+    width: Screen.width > 0
+           ? Math.min(maxBarWidth, Math.max(0, Screen.width - 2 * outerMargin))
+           : maxBarWidth
+    height: expanded ? expandedHeight : collapsedHeight
+    x: Screen.width > 0 ? Math.round((Screen.width - width) / 2) : 0
+    y: Screen.height > 0
+       ? Math.round(Math.max(outerMargin, Math.min(Screen.height - expandedHeight - outerMargin, Screen.height * 0.18)))
+       : outerMargin
+
+    Behavior on height {
+        enabled: win.visible
+        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+    }
+
+    onActiveChanged: {
+        if (active) {
+            if (visible && !closing)
+                field.forceActiveFocus()
+        } else if (visible && !closing) {
+            closeBar()
+        }
+    }
+
+    onClosing: close => {
+        close.accepted = false
+        closeBar()
+    }
+
+    function showBar() {
+        closeAnim.stop()
+        openAnim.stop()
+        closing = false
+
+        if (field.text.length > 0)
+            field.text = ""
+
+        if (!visible) {
+            bar.opacity = 0
+            bar.scale = 0.985
+            show()
+        }
+
+        requestActivate()
+        field.forceActiveFocus()
+        openAnim.restart()
+    }
+
+    function closeBar() {
+        openAnim.stop()
+        if (!visible) {
+            closeAnim.stop()
+            closing = false
+            resetBar()
+            return
+        }
+        if (closing)
+            return
+        closing = true
+        closeAnim.restart()
+    }
+
+    function resetBar() {
+        field.text = ""
+        bar.opacity = 0
+        bar.scale = 0.985
+        closing = false
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: win.visible
+        onActivated: win.closeBar()
+    }
+
+    ParallelAnimation {
+        id: openAnim
+        NumberAnimation {
+            target: bar
+            property: "opacity"
+            to: 1
+            duration: 125
+            easing.type: Easing.OutCubic
+        }
+        NumberAnimation {
+            target: bar
+            property: "scale"
+            to: 1
+            duration: 125
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    NumberAnimation {
+        id: closeAnim
+        target: bar
+        property: "opacity"
+        to: 0
+        duration: 85
+        easing.type: Easing.OutCubic
+        onFinished: {
+            if (!win.closing)
+                return
+            win.hide()
+            win.resetBar()
+        }
+    }
+
+    Item {
+        id: bar
+        anchors.fill: parent
+        opacity: 0
+        scale: 0.985
+        transformOrigin: Item.Top
+
+        Canvas {
+            id: shadowCanvas
+            anchors.fill: parent
+            antialiasing: true
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.reset()
+                ctx.clearRect(0, 0, width, height)
+                if (width <= 0 || height <= 0)
+                    return
+
+                var m = win.outerMargin
+                var w = width - 2 * m
+                var h = height - 2 * m
+                var r = 22
+                if (w <= 0 || h <= 0)
+                    return
+                var rr = Math.min(r, w / 2, h / 2)
+
+                ctx.save()
+                ctx.shadowColor = "#5c000000"
+                ctx.shadowBlur = 14
+                ctx.shadowOffsetX = 0
+                ctx.shadowOffsetY = 4
+                ctx.fillStyle = "#0c0d12"
+                ctx.beginPath()
+                ctx.moveTo(m + rr, m)
+                ctx.lineTo(m + w - rr, m)
+                ctx.quadraticCurveTo(m + w, m, m + w, m + rr)
+                ctx.lineTo(m + w, m + h - rr)
+                ctx.quadraticCurveTo(m + w, m + h, m + w - rr, m + h)
+                ctx.lineTo(m + rr, m + h)
+                ctx.quadraticCurveTo(m, m + h, m, m + h - rr)
+                ctx.lineTo(m, m + rr)
+                ctx.quadraticCurveTo(m, m, m + rr, m)
+                ctx.closePath()
+                ctx.fill()
+                ctx.restore()
             }
-            Text {
-                visible: win.expanded; opacity: win.expanded ? 1 : 0
-                Layout.fillWidth: true; Layout.fillHeight: true
-                text: "Prototip: arama sonuçları henüz bağlı değil."
-                color: "#99ffffff"; font.pixelSize: 13; wrapMode: Text.Wrap
-                Behavior on opacity { NumberAnimation { duration: 120 } }
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+        }
+
+        Rectangle {
+            id: panel
+            anchors.fill: parent
+            anchors.margins: win.outerMargin
+            radius: 22
+            clip: true
+            border.width: 1
+            border.color: "#29ffffff"
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#eb1b1e27" }
+                GradientStop { position: 1.0; color: "#e5161820" }
+            }
+
+            SearchHeader {
+                id: header
+                width: parent.width
+                height: 72
+                z: 1
+                onDismissed: win.closeBar()
+                onSubmitted: actions.copyQuery()
+            }
+
+            ActionPane {
+                id: actions
+                y: 72
+                width: parent.width
+                height: 74
+                query: header.field.text
+                enabled: win.expanded
+                opacity: win.expanded ? 1 : 0
+                Behavior on opacity {
+                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                }
+                onCopyRequested: {
+                    header.field.selectAll()
+                    header.field.copy()
+                    header.field.deselect()
+                    header.field.cursorPosition = header.field.length
+                    header.field.forceActiveFocus()
+                }
             }
         }
     }

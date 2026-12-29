@@ -7,6 +7,12 @@
 #include <QTimer>
 #include <QUrl>
 #include <functional>
+#ifdef DOCKDOCK_KWIN_BLUR
+#include <KWindowEffects>
+#include <QWindow>
+#include <QPainterPath>
+#include <QRegion>
+#endif
 #ifdef DOCKDOCK_DBUS
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -40,7 +46,10 @@ int main(int argc, char** argv) {
             bool ok = registered();
             for (int i = 0; !ok && i < 40; ++i) { QThread::msleep(50); ok = registered(); }
             if (!ok) { qCritical() << "DockDock: D-Bus timeout"; return 1; }
-            bus.send(QDBusMessage::createMethodCall(service, "/Launcher", service, "Show"));
+            if (!bus.send(QDBusMessage::createMethodCall(service, "/Launcher", service, "Show"))) {
+                qCritical() << "DockDock: D-Bus send failed";
+                return 1;
+            }
         }
 #endif
         return 0;
@@ -48,7 +57,28 @@ int main(int argc, char** argv) {
     QQmlApplicationEngine engine; engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty()) { qCritical() << "DockDock: QML load failed"; return 1; }
     QObject* root = engine.rootObjects().first();
-    auto showBar = [root] { QMetaObject::invokeMethod(root, "showBar"); };
+#ifdef DOCKDOCK_KWIN_BLUR
+    if (auto* win = qobject_cast<QWindow*>(root)) {
+        auto* blurTimer = new QTimer(win);
+        blurTimer->setSingleShot(true);
+        auto applyBlur = [win] {
+            if (!win->isVisible()) return;
+            const int w = win->width() - 20, h = win->height() - 20;
+            if (w <= 0 || h <= 0) return;
+            QPainterPath path; path.addRoundedRect(QRectF(10, 10, w, h), 22, 22);
+            KWindowEffects::enableBlurBehind(win, true, QRegion(path.toFillPolygon().toPolygon()));
+        };
+        QObject::connect(blurTimer, &QTimer::timeout, win, applyBlur);
+        QObject::connect(win, &QWindow::visibleChanged, blurTimer, [blurTimer, win](bool visible) {
+            if (visible) blurTimer->start(); else blurTimer->stop();
+        });
+        QObject::connect(win, &QWindow::widthChanged, blurTimer, [blurTimer] { blurTimer->start(); });
+        QObject::connect(win, &QWindow::heightChanged, blurTimer, [blurTimer] { blurTimer->start(); });
+    }
+#endif
+    auto showBar = [root] {
+        if (!QMetaObject::invokeMethod(root, "showBar")) qWarning() << "DockDock: showBar invoke failed";
+    };
 #ifdef DOCKDOCK_DBUS
     Bridge bridge; bridge.show = showBar;
     auto bus = QDBusConnection::sessionBus();
