@@ -1,0 +1,36 @@
+# CMake and build output
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/CMakeCache.txt
+/CMakeFiles/
+/cmake_install.cmake
+/CTestTestfile.cmake
+/Testing/
+/compile_commands.json
+CMakeUserPresets.json
+*.o
+*.a
+*.so
+*.so.*
+*.log
+
+# Packaging output
+/dist/
+*.AppImage
+
+# Editors and OS files
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Private and local files
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+/secrets/
