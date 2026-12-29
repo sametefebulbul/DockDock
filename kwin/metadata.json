@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "org.dockdock.desktopfocus",
+        "Name": "DockDock Desktop Focus",
+        "Description": "Focuses the actual desktop window when Show Desktop is active or all normal windows are minimized",
+        "Version": "0.1.0",
+        "EnabledByDefault": false
+    },
+    "X-Plasma-API": "javascript"
+}
