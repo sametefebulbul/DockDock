@@ -6,11 +6,17 @@
 #include <QDebug>
 #include <QTimer>
 #include <QUrl>
+#include <QWindow>
 #include <functional>
+#include <memory>
+#include <cmath>
+#ifdef DOCKDOCK_LAYERSHELL
+#include <LayerShellQt/Window>
+#include <QScreen>
+#include <QMargins>
+#endif
 #ifdef DOCKDOCK_KWIN_BLUR
 #include <KWindowEffects>
-#include <QWindow>
-#include <QPainterPath>
 #include <QRegion>
 #endif
 #ifdef DOCKDOCK_DBUS
@@ -18,8 +24,6 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QThread>
-#endif
-#ifdef DOCKDOCK_DBUS
 class Bridge : public QObject {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.dockdock.Launcher")
@@ -29,6 +33,36 @@ public slots:
     void Show() { if (show) show(); }
 };
 #endif
+
+#ifdef DOCKDOCK_KWIN_BLUR
+class BlurSync : public QObject {
+    Q_OBJECT
+public:
+    explicit BlurSync(QObject* parent = nullptr) : QObject(parent) {}
+    std::function<void()> fn;
+public slots:
+    void refresh() { if (fn) fn(); }
+};
+
+static QRegion roundedRectRegion(int x, int y, int w, int h, int r) {
+    if (w <= 0 || h <= 0) return QRegion();
+    r = qBound(0, r, qMin(w, h) / 2);
+    if (r == 0) return QRegion(x, y, w, h);
+
+    QRegion region(x, y + r, w, h - 2 * r);
+    for (int i = 0; i < r; ++i) {
+        const int dy = r - i;
+        const int dx = r - static_cast<int>(std::sqrt(double(r * r - dy * dy)));
+        const int rowWidth = w - 2 * dx;
+        if (rowWidth > 0) {
+            region |= QRegion(x + dx, y + i, rowWidth, 1);
+            region |= QRegion(x + dx, y + h - 1 - i, rowWidth, 1);
+        }
+    }
+    return region;
+}
+#endif
+
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv); app.setApplicationName("DockDock"); app.setQuitOnLastWindowClosed(false);
     const auto args = app.arguments(); bool showAtStart = true;
@@ -57,26 +91,87 @@ int main(int argc, char** argv) {
     QQmlApplicationEngine engine; engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty()) { qCritical() << "DockDock: QML load failed"; return 1; }
     QObject* root = engine.rootObjects().first();
-#ifdef DOCKDOCK_KWIN_BLUR
-    if (auto* win = qobject_cast<QWindow*>(root)) {
-        auto* blurTimer = new QTimer(win);
-        blurTimer->setSingleShot(true);
-        auto applyBlur = [win] {
-            if (!win->isVisible()) return;
-            const int w = win->width() - 20, h = win->height() - 20;
-            if (w <= 0 || h <= 0) return;
-            QPainterPath path; path.addRoundedRect(QRectF(10, 10, w, h), 22, 22);
-            KWindowEffects::enableBlurBehind(win, true, QRegion(path.toFillPolygon().toPolygon()));
-        };
-        QObject::connect(blurTimer, &QTimer::timeout, win, applyBlur);
-        QObject::connect(win, &QWindow::visibleChanged, blurTimer, [blurTimer, win](bool visible) {
-            if (visible) blurTimer->start(); else blurTimer->stop();
-        });
-        QObject::connect(win, &QWindow::widthChanged, blurTimer, [blurTimer] { blurTimer->start(); });
-        QObject::connect(win, &QWindow::heightChanged, blurTimer, [blurTimer] { blurTimer->start(); });
+    QWindow* win = qobject_cast<QWindow*>(root);
+    std::function<void()> updateLayerMargins;
+
+#ifdef DOCKDOCK_LAYERSHELL
+    if (win && app.platformName().startsWith(QStringLiteral("wayland"))) {
+        auto* ls = LayerShellQt::Window::get(win);
+        if (ls) {
+            ls->setLayer(LayerShellQt::Window::LayerOverlay);
+            ls->setAnchors(LayerShellQt::Window::AnchorTop);
+            ls->setExclusiveZone(0);
+            ls->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
+            ls->setActivateOnShow(true);
+            ls->setWantsToBeOnActiveScreen(true);
+            ls->setScope(QStringLiteral("dock"));
+
+            updateLayerMargins = [win, ls] {
+                QScreen* s = win->screen() ? win->screen() : QGuiApplication::primaryScreen();
+                if (!s) {
+                    ls->setMargins(QMargins());
+                    return;
+                }
+                const QRect avail = s->availableGeometry();
+                constexpr int outerMargin = 20;
+                constexpr int expandedHeight = 2 * outerMargin + 146;
+                const int top = qMin(qMax(0, qRound(avail.height() * 0.18) - outerMargin),
+                                     qMax(0, avail.height() - expandedHeight));
+                ls->setMargins(QMargins(0, top, 0, 0));
+            };
+
+            auto geometryConnection = std::make_shared<QMetaObject::Connection>();
+            const auto updateMargins = updateLayerMargins;
+            auto bindScreen = [win, geometryConnection, updateMargins](QScreen* s) {
+                if (*geometryConnection) QObject::disconnect(*geometryConnection);
+                *geometryConnection = QMetaObject::Connection();
+                if (s) {
+                    *geometryConnection = QObject::connect(s, &QScreen::availableGeometryChanged, win,
+                                                           [updateMargins](const QRect&) {
+                                                               if (updateMargins) updateMargins();
+                                                           });
+                }
+            };
+            bindScreen(win->screen() ? win->screen() : QGuiApplication::primaryScreen());
+            QObject::connect(win, &QWindow::screenChanged, win, [updateMargins, bindScreen](QScreen* s) {
+                if (updateMargins) updateMargins();
+                bindScreen(s ? s : QGuiApplication::primaryScreen());
+            });
+            updateMargins();
+        }
     }
 #endif
-    auto showBar = [root] {
+
+#ifdef DOCKDOCK_KWIN_BLUR
+    if (win && app.platformName() != QLatin1String("offscreen")) {
+        auto refreshBlur = [win, root] {
+            if (!root->property("blurActive").toBool()) {
+                KWindowEffects::enableBlurBehind(win, false);
+                return;
+            }
+            constexpr int outerMargin = 20;
+            const int w = win->width() - 2 * outerMargin;
+            const int h = qRound(root->property("panelHeight").toReal());
+            const int r = root->property("panelRadius").toInt();
+            if (w <= 0 || h <= 0) {
+                KWindowEffects::enableBlurBehind(win, false);
+                return;
+            }
+            KWindowEffects::enableBlurBehind(win, true,
+                roundedRectRegion(outerMargin, outerMargin, w, h, r));
+        };
+        auto* blurSync = new BlurSync(win);
+        blurSync->fn = refreshBlur;
+        QObject::connect(root, SIGNAL(blurActiveChanged()), blurSync, SLOT(refresh()));
+        QObject::connect(root, SIGNAL(panelHeightChanged()), blurSync, SLOT(refresh()));
+        QObject::connect(win, &QWindow::widthChanged, blurSync, &BlurSync::refresh);
+        QObject::connect(win, &QWindow::visibleChanged, blurSync, &BlurSync::refresh);
+        blurSync->refresh();
+    }
+#endif
+
+    auto showBar = [root, updateLayerMargins] {
+        if (updateLayerMargins) updateLayerMargins();
         if (!QMetaObject::invokeMethod(root, "showBar")) qWarning() << "DockDock: showBar invoke failed";
     };
 #ifdef DOCKDOCK_DBUS

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import QtQuick.Effects
 
 Window {
     id: win
@@ -8,28 +9,27 @@ Window {
     color: "transparent"
     visible: false
 
-    readonly property int outerMargin: 10
-    readonly property int maxBarWidth: 694
-    readonly property int collapsedHeight: 2 * outerMargin + 72
-    readonly property int expandedHeight: collapsedHeight + 74
+    readonly property int outerMargin: 20
+    readonly property int maxBarWidth: 714
+    readonly property int collapsedPanelHeight: 72
+    readonly property int expandedPanelHeight: 146
+    readonly property int expandedHeight: 2 * outerMargin + expandedPanelHeight
+    readonly property real panelHeight: panel.height
+    readonly property int panelRadius: panel.radius
+    readonly property bool blurActive: win.visible && !win.closing && bar.opacity >= 0.99 && bar.scale >= 0.999
 
     property alias field: header.field
     property bool expanded: field.text.trim().length > 0
     property bool closing: false
 
     width: Screen.width > 0
-           ? Math.min(maxBarWidth, Math.max(0, Screen.width - 2 * outerMargin))
+           ? Math.min(maxBarWidth, Screen.width)
            : maxBarWidth
-    height: expanded ? expandedHeight : collapsedHeight
+    height: expandedHeight
     x: Screen.width > 0 ? Math.round((Screen.width - width) / 2) : 0
     y: Screen.height > 0
        ? Math.round(Math.max(outerMargin, Math.min(Screen.height - expandedHeight - outerMargin, Screen.height * 0.18)))
        : outerMargin
-
-    Behavior on height {
-        enabled: win.visible
-        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
-    }
 
     onActiveChanged: {
         if (active) {
@@ -124,6 +124,11 @@ Window {
         }
     }
 
+    MouseArea {
+        anchors.fill: parent
+        onClicked: win.closeBar()
+    }
+
     Item {
         id: bar
         anchors.fill: parent
@@ -131,53 +136,24 @@ Window {
         scale: 0.985
         transformOrigin: Item.Top
 
-        Canvas {
-            id: shadowCanvas
-            anchors.fill: parent
-            antialiasing: true
-            onPaint: {
-                var ctx = getContext("2d")
-                ctx.reset()
-                ctx.clearRect(0, 0, width, height)
-                if (width <= 0 || height <= 0)
-                    return
-
-                var m = win.outerMargin
-                var w = width - 2 * m
-                var h = height - 2 * m
-                var r = 22
-                if (w <= 0 || h <= 0)
-                    return
-                var rr = Math.min(r, w / 2, h / 2)
-
-                ctx.save()
-                ctx.shadowColor = "#5c000000"
-                ctx.shadowBlur = 14
-                ctx.shadowOffsetX = 0
-                ctx.shadowOffsetY = 4
-                ctx.fillStyle = "#0c0d12"
-                ctx.beginPath()
-                ctx.moveTo(m + rr, m)
-                ctx.lineTo(m + w - rr, m)
-                ctx.quadraticCurveTo(m + w, m, m + w, m + rr)
-                ctx.lineTo(m + w, m + h - rr)
-                ctx.quadraticCurveTo(m + w, m + h, m + w - rr, m + h)
-                ctx.lineTo(m + rr, m + h)
-                ctx.quadraticCurveTo(m, m + h, m, m + h - rr)
-                ctx.lineTo(m, m + rr)
-                ctx.quadraticCurveTo(m, m, m + rr, m)
-                ctx.closePath()
-                ctx.fill()
-                ctx.restore()
-            }
-            onWidthChanged: requestPaint()
-            onHeightChanged: requestPaint()
+        RectangularShadow {
+            anchors.fill: panel
+            radius: panel.radius
+            blur: 18
+            offset: Qt.vector2d(0, 4)
+            color: "#66000000"
         }
 
         Rectangle {
             id: panel
-            anchors.fill: parent
-            anchors.margins: win.outerMargin
+            objectName: "panel"
+            anchors.top: parent.top
+            anchors.topMargin: win.outerMargin
+            anchors.left: parent.left
+            anchors.leftMargin: win.outerMargin
+            anchors.right: parent.right
+            anchors.rightMargin: win.outerMargin
+            height: win.expanded ? win.expandedPanelHeight : win.collapsedPanelHeight
             radius: 22
             clip: true
             border.width: 1
@@ -185,6 +161,16 @@ Window {
             gradient: Gradient {
                 GradientStop { position: 0.0; color: "#eb1b1e27" }
                 GradientStop { position: 1.0; color: "#e5161820" }
+            }
+
+            Behavior on height {
+                enabled: win.visible
+                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                z: 0
             }
 
             SearchHeader {
@@ -201,6 +187,7 @@ Window {
                 y: 72
                 width: parent.width
                 height: 74
+                z: 1
                 query: header.field.text
                 enabled: win.expanded
                 opacity: win.expanded ? 1 : 0
