@@ -35,6 +35,38 @@ bool isTextOrPopupObject(const QObject *object)
         || className.contains("Menu")
         || className.contains("Dialog");
 }
+
+QByteArray focusBlockingClassName(const QQuickWindow *window, const QQuickItem *rootItem)
+{
+    if (!window) {
+        return QByteArrayLiteral("no-window");
+    }
+
+    for (QQuickItem *item = window->activeFocusItem(); item; item = item->parentItem()) {
+        if (isTextOrPopupObject(item) || item->flags().testFlag(QQuickItem::ItemAcceptsInputMethod)) {
+            return item->metaObject()->className();
+        }
+
+        if (item != rootItem) {
+            const QByteArray className = item->metaObject()->className();
+            if (className.contains("PlasmoidItem") || className.contains("AppletQuickItem")) {
+                return className;
+            }
+        }
+
+        const QVariant selected = item->property("selected");
+        if (selected.isValid() && selected.toBool()) {
+            return item->metaObject()->className();
+        }
+    }
+
+    QObject *focusObject = window->focusObject();
+    if (focusObject && focusObject != window && isTextOrPopupObject(focusObject)) {
+        return focusObject->metaObject()->className();
+    }
+
+    return {};
+}
 }
 
 DockDockApplet::DockDockApplet(QObject *parentObject,
@@ -93,12 +125,6 @@ void DockDockApplet::attachWindow(QQuickWindow *window)
     m_windowConnections.append(QObject::connect(window, &QWindow::activeChanged, this, [this] {
         m_doubleSpace.reset();
     }));
-    m_windowConnections.append(QObject::connect(window, &QQuickWindow::activeFocusItemChanged, this, [this] {
-        m_doubleSpace.reset();
-    }));
-    m_windowConnections.append(QObject::connect(window, &QWindow::focusObjectChanged, this, [this](QObject *) {
-        m_doubleSpace.reset();
-    }));
     m_windowConnections.append(QObject::connect(window, &QObject::destroyed, this, [this] {
         m_window = nullptr;
         detachWindow();
@@ -136,10 +162,6 @@ bool DockDockApplet::isActiveDesktop() const
         return false;
     }
 
-    if (location() != Plasma::Types::Desktop && location() != Plasma::Types::FullScreen) {
-        return false;
-    }
-
     Plasma::Containment *container = containment();
     if (!container || container->containmentType() != Plasma::Containment::Desktop) {
         return false;
@@ -158,38 +180,7 @@ bool DockDockApplet::isActiveDesktop() const
 
 bool DockDockApplet::focusBlocksSpace() const
 {
-    if (!m_window) {
-        return true;
-    }
-
-    for (QQuickItem *item = m_window->activeFocusItem(); item; item = item->parentItem()) {
-        if (isTextOrPopupObject(item) || item->flags().testFlag(QQuickItem::ItemAcceptsInputMethod)) {
-            return true;
-        }
-
-        if (item != m_item) {
-            const QByteArray className = item->metaObject()->className();
-            if (className.contains("PlasmoidItem") || className.contains("AppletQuickItem")) {
-                return true;
-            }
-        }
-
-        const QVariant selected = item->property("selected");
-        if (selected.isValid() && selected.toBool()) {
-            return true;
-        }
-
-        const QVariant isRootView = item->property("isRootView");
-        if (isRootView.isValid() && isRootView.toBool()) {
-            const QVariant currentIndex = item->property("currentIndex");
-            if (currentIndex.isValid() && currentIndex.toInt() >= 0) {
-                return true;
-            }
-        }
-    }
-
-    QObject *focusObject = m_window->focusObject();
-    return focusObject && focusObject != m_window && isTextOrPopupObject(focusObject);
+    return !focusBlockingClassName(m_window, m_item).isEmpty();
 }
 
 void DockDockApplet::showLauncher()
@@ -211,25 +202,93 @@ bool DockDockApplet::eventFilter(QObject *watched, QEvent *event)
     switch (event->type()) {
     case QEvent::KeyPress: {
         auto *keyEvent = static_cast<QKeyEvent *>(event);
+        const bool debugEnabled = qEnvironmentVariableIsSet("DOCKDOCK_DEBUG");
+        const bool isSpace = keyEvent->key() == Qt::Key_Space;
+
+        auto logSpace = [this, isSpace, debugEnabled](const QString &resetReason, bool gestureFires) {
+            if (!debugEnabled || !isSpace) {
+                return;
+            }
+
+            QString activeReason;
+            const bool active = isActiveDesktop();
+            if (!m_window) {
+                activeReason = QStringLiteral("no-window");
+            } else if (!m_window->isActive()) {
+                activeReason = QStringLiteral("window-inactive");
+            } else if (QGuiApplication::focusWindow() && QGuiApplication::focusWindow() != m_window) {
+                activeReason = QStringLiteral("focus-window-other");
+            } else if (formFactor() != Plasma::Types::Planar) {
+                activeReason = QStringLiteral("form-factor");
+            } else {
+                Plasma::Containment *container = containment();
+                if (!container || container->containmentType() != Plasma::Containment::Desktop) {
+                    activeReason = QStringLiteral("containment");
+                } else if (Plasma::Corona *corona = container->corona(); corona && corona->isEditMode()) {
+                    activeReason = QStringLiteral("edit-mode");
+                } else if (isUserConfiguring()) {
+                    activeReason = QStringLiteral("user-configuring");
+                } else {
+                    activeReason = QStringLiteral("ok");
+                }
+            }
+
+            const QByteArray blockingClass = focusBlockingClassName(m_window, m_item);
+            const bool blocked = !blockingClass.isEmpty();
+            QQuickItem *focusItem = m_window ? m_window->activeFocusItem() : nullptr;
+            QObject *focusObject = m_window ? m_window->focusObject() : nullptr;
+            QByteArray focusClass = "none";
+            if (focusItem) {
+                focusClass = focusItem->metaObject()->className();
+            } else if (focusObject && focusObject != m_window) {
+                focusClass = focusObject->metaObject()->className();
+            }
+            Plasma::Containment *container = containment();
+            const int containmentType = container ? static_cast<int>(container->containmentType()) : -1;
+
+            qInfo().noquote() << "DDTEST"
+                            << "active" << active
+                            << "activeReason" << activeReason
+                            << "blocked" << blocked
+                            << "blockingClass" << QString::fromLatin1(blockingClass)
+                            << "resetReason" << resetReason
+                            << "focusClass" << QString::fromLatin1(focusClass)
+                            << "formFactor" << static_cast<int>(formFactor())
+                            << "location" << static_cast<int>(location())
+                            << "containmentType" << containmentType
+                            << "isActive" << (m_window && m_window->isActive())
+                            << "gestureFires" << gestureFires;
+        };
 
         if (keyEvent->isAutoRepeat()) {
+            logSpace(QStringLiteral("none"), false);
             return false;
         }
 
-        if (!isActiveDesktop() || focusBlocksSpace()) {
+        if (!isActiveDesktop()) {
             m_doubleSpace.reset();
+            logSpace(QStringLiteral("inactive"), false);
+            return false;
+        }
+
+        if (focusBlocksSpace()) {
+            m_doubleSpace.reset();
+            logSpace(QStringLiteral("focus-blocked"), false);
             return false;
         }
 
         if (keyEvent->key() != Qt::Key_Space || keyEvent->modifiers() != Qt::NoModifier) {
             m_doubleSpace.reset();
+            logSpace(QStringLiteral("modifier"), false);
             return false;
         }
 
         if (m_doubleSpace.press(static_cast<qint64>(keyEvent->timestamp()))) {
+            logSpace(QStringLiteral("none"), true);
             showLauncher();
             return true;
         }
+        logSpace(QStringLiteral("none"), false);
         return false;
     }
     case QEvent::FocusOut:

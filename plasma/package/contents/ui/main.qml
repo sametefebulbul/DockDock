@@ -1,25 +1,19 @@
 import QtQuick
 import org.kde.plasma.plasmoid
+import org.kde.plasma.core as PlasmaCore
 
 PlasmoidItem {
     id: root
 
+    Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     preferredRepresentation: compactRepresentation
     compactRepresentation: Item {
-        implicitWidth: 24
-        implicitHeight: 24
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: 8
-            height: 8
-            radius: 4
-            color: "#3daee9"
-        }
+        implicitWidth: 1
+        implicitHeight: 1
     }
     fullRepresentation: Item {
-        implicitWidth: 48
-        implicitHeight: 48
+        implicitWidth: 1
+        implicitHeight: 1
     }
 
     Component.onCompleted: Plasmoid.attach(root)

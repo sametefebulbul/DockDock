@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 Window {
     id: win
@@ -21,20 +20,41 @@ Window {
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 16; spacing: 12
             RowLayout {
-                Layout.fillWidth: true; spacing: 12
+                Layout.fillWidth: true; Layout.preferredHeight: 36
+                Layout.minimumHeight: 36; Layout.maximumHeight: 36; spacing: 12
                 Canvas {
-                    width: 28; height: 28; Layout.alignment: Qt.AlignVCenter
+                    Layout.preferredWidth: 28; Layout.preferredHeight: 28; Layout.alignment: Qt.AlignVCenter
                     onPaint: {
                         var c = getContext("2d"); c.reset(); c.strokeStyle = "#d7e3ff"; c.lineWidth = 2.5; c.lineCap = "round"
                         c.beginPath(); c.arc(12, 12, 7, 0, Math.PI * 2); c.moveTo(17, 17); c.lineTo(24, 24); c.stroke()
                     }
                 }
-                TextField {
-                    id: field; Layout.fillWidth: true; Layout.preferredHeight: 34
-                    placeholderText: "DockDock'te ara veya yaz…"; placeholderTextColor: "#8affffff"
-                    color: "#f5f7fb"; selectionColor: "#4466ff"; font.pixelSize: 22
-                    verticalAlignment: TextInput.AlignVCenter; background: Item {}
-                    onTextChanged: win.expanded = text.length > 0
+                Item {
+                    Layout.fillWidth: true; Layout.preferredHeight: 36
+                    Layout.minimumHeight: 36; Layout.maximumHeight: 36
+                    Text {
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: field.text.length === 0 && field.preeditText.length === 0
+                        text: "DockDock'te ara veya yaz…"; color: "#8affffff"
+                        font: field.font; elide: Text.ElideRight
+                    }
+                    TextInput {
+                        id: field; objectName: "searchInput"
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: Math.ceil(metrics.height) + 4
+                        padding: 0; topPadding: 0; bottomPadding: 0
+                        leftPadding: 0; rightPadding: 0
+                        color: "#f5f7fb"; selectionColor: "#4466ff"
+                        font.family: "Adwaita Sans"; font.pixelSize: 22
+                        verticalAlignment: TextInput.AlignVCenter; clip: true
+                        onTextChanged: win.expanded = text.length > 0
+                        FontMetrics {
+                            id: metrics
+                            font: field.font
+                        }
+                    }
                 }
             }
             Text {
