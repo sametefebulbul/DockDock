@@ -241,6 +241,8 @@ Item {
             color: root.copied ? "#2a9fd6a8" : (copyMouse.containsMouse ? "#2b9fb4ff" : "#14ffffff")
             border.width: 1
             border.color: root.copied ? "#559fd6a8" : (copyMouse.containsMouse ? "#66aab8ff" : "#2effffff")
+            scale: copyMouse.pressed ? 0.96 : 1
+            Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
             Behavior on color { ColorAnimation { duration: 100 } }
 
@@ -343,6 +345,8 @@ Item {
             color: fromMouse.containsMouse || root.pickerKind === "from" ? "#2b9fb4ff" : "#12ffffff"
             border.width: 1
             border.color: root.pickerKind === "from" ? "#66aab8ff" : "#2effffff"
+            scale: fromMouse.pressed ? 0.96 : 1
+            Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Kaynak para birimi: %1").arg(root.currentFrom)
@@ -385,6 +389,8 @@ Item {
             color: swapMouse.containsMouse ? "#2b9fb4ff" : "#12ffffff"
             border.width: 1
             border.color: "#2effffff"
+            scale: swapMouse.pressed ? 0.96 : 1
+            Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Para birimlerini ters çevir")
@@ -429,6 +435,8 @@ Item {
             color: toMouse.containsMouse || root.pickerKind === "to" ? "#2b9fb4ff" : "#12ffffff"
             border.width: 1
             border.color: root.pickerKind === "to" ? "#66aab8ff" : "#2effffff"
+            scale: toMouse.pressed ? 0.96 : 1
+            Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Hedef para birimi: %1").arg(root.currentTo)
@@ -893,6 +901,8 @@ Item {
                 color: closeMouse.containsMouse ? "#20ffffff" : "#0dffffff"
                 border.width: 1
                 border.color: "#2effffff"
+                scale: closeMouse.pressed ? 0.96 : 1
+                Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Para birimi seçicisini kapat")

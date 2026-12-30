@@ -45,16 +45,14 @@ public slots:
 };
 #endif
 
-#ifdef DOCKDOCK_KWIN_BLUR
-class BlurSync : public QObject {
+class SurfaceSync : public QObject {
     Q_OBJECT
 public:
-    explicit BlurSync(QObject* parent = nullptr) : QObject(parent) {}
+    explicit SurfaceSync(QObject* parent = nullptr) : QObject(parent) {}
     std::function<void()> fn;
 public slots:
     void refresh() { if (fn) fn(); }
 };
-#endif
 
 static QRegion roundedRectRegion(int x, int y, int w, int h, int r) {
     if (w <= 0 || h <= 0) return QRegion();
@@ -73,15 +71,6 @@ static QRegion roundedRectRegion(int x, int y, int w, int h, int r) {
     }
     return region;
 }
-
-class MaskSync : public QObject {
-    Q_OBJECT
-public:
-    explicit MaskSync(QObject* parent = nullptr) : QObject(parent) {}
-    std::function<void()> fn;
-public slots:
-    void refresh() { if (fn) fn(); }
-};
 
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv); app.setApplicationName("DockDock"); app.setQuitOnLastWindowClosed(false);
@@ -125,24 +114,75 @@ int main(int argc, char** argv) {
     std::function<void()> updateLayerMargins;
 
     if (win) {
-        auto refreshMask = [win, root] {
+        struct SurfaceState {
+            bool hasGeometry = false;
+            int w = 0;
+            int h = 0;
+            int r = 0;
+            QRegion region;
+            bool maskApplied = false;
+            bool hasBlurState = false;
+            bool blurActive = false;
+            int blurW = 0;
+            int blurH = 0;
+            int blurR = 0;
+        };
+        auto surfaceState = std::make_shared<SurfaceState>();
+        auto refreshSurface = [win, root, surfaceState, &app] {
             constexpr int outerMargin = 20;
             const int w = win->width() - 2 * outerMargin;
             const int h = qRound(root->property("panelHeight").toReal());
             const int r = root->property("panelRadius").toInt();
-            if (w <= 0 || h <= 0) {
-                win->setMask(QRegion());
-                return;
+            const bool valid = w > 0 && h > 0;
+            const bool geometryChanged = !surfaceState->hasGeometry
+                || surfaceState->w != w || surfaceState->h != h || surfaceState->r != r;
+            if (geometryChanged) {
+                surfaceState->hasGeometry = true;
+                surfaceState->w = w;
+                surfaceState->h = h;
+                surfaceState->r = r;
+                surfaceState->region = valid
+                    ? roundedRectRegion(outerMargin, outerMargin, w, h, r)
+                    : QRegion();
+                surfaceState->maskApplied = false;
             }
-            win->setMask(roundedRectRegion(outerMargin, outerMargin, w, h, r));
+
+            if (!win->isVisible()) {
+                surfaceState->maskApplied = false;
+            } else if (!surfaceState->maskApplied) {
+                win->setMask(surfaceState->region);
+                surfaceState->maskApplied = true;
+            }
+
+#ifdef DOCKDOCK_KWIN_BLUR
+            if (app.platformName() != QLatin1String("offscreen")) {
+                const bool blurActive = root->property("blurActive").toBool();
+                if (!surfaceState->hasBlurState
+                    || surfaceState->blurActive != blurActive
+                    || surfaceState->blurW != w || surfaceState->blurH != h
+                    || surfaceState->blurR != r) {
+                    if (!blurActive || !valid) {
+                        KWindowEffects::enableBlurBehind(win, false);
+                    } else {
+                        KWindowEffects::enableBlurBehind(win, true, surfaceState->region);
+                    }
+                    surfaceState->hasBlurState = true;
+                    surfaceState->blurActive = blurActive;
+                    surfaceState->blurW = w;
+                    surfaceState->blurH = h;
+                    surfaceState->blurR = r;
+                }
+            }
+#endif
         };
-        auto* maskSync = new MaskSync(win);
-        maskSync->fn = refreshMask;
-        QObject::connect(root, SIGNAL(panelHeightChanged()), maskSync, SLOT(refresh()));
-        QObject::connect(root, SIGNAL(panelRadiusChanged()), maskSync, SLOT(refresh()));
-        QObject::connect(win, &QWindow::widthChanged, maskSync, &MaskSync::refresh);
-        QObject::connect(win, &QWindow::visibleChanged, maskSync, &MaskSync::refresh);
-        maskSync->refresh();
+        auto* surfaceSync = new SurfaceSync(win);
+        surfaceSync->fn = refreshSurface;
+        QObject::connect(root, SIGNAL(blurActiveChanged()), surfaceSync, SLOT(refresh()));
+        QObject::connect(root, SIGNAL(panelHeightChanged()), surfaceSync, SLOT(refresh()));
+        QObject::connect(root, SIGNAL(panelRadiusChanged()), surfaceSync, SLOT(refresh()));
+        QObject::connect(win, &QWindow::widthChanged, surfaceSync, &SurfaceSync::refresh);
+        QObject::connect(win, &QWindow::visibleChanged, surfaceSync, &SurfaceSync::refresh);
+        surfaceSync->refresh();
     }
 
 #ifdef DOCKDOCK_LAYERSHELL
@@ -190,34 +230,6 @@ int main(int argc, char** argv) {
             });
             updateMargins();
         }
-    }
-#endif
-
-#ifdef DOCKDOCK_KWIN_BLUR
-    if (win && app.platformName() != QLatin1String("offscreen")) {
-        auto refreshBlur = [win, root] {
-            if (!root->property("blurActive").toBool()) {
-                KWindowEffects::enableBlurBehind(win, false);
-                return;
-            }
-            constexpr int outerMargin = 20;
-            const int w = win->width() - 2 * outerMargin;
-            const int h = qRound(root->property("panelHeight").toReal());
-            const int r = root->property("panelRadius").toInt();
-            if (w <= 0 || h <= 0) {
-                KWindowEffects::enableBlurBehind(win, false);
-                return;
-            }
-            KWindowEffects::enableBlurBehind(win, true,
-                roundedRectRegion(outerMargin, outerMargin, w, h, r));
-        };
-        auto* blurSync = new BlurSync(win);
-        blurSync->fn = refreshBlur;
-        QObject::connect(root, SIGNAL(blurActiveChanged()), blurSync, SLOT(refresh()));
-        QObject::connect(root, SIGNAL(panelHeightChanged()), blurSync, SLOT(refresh()));
-        QObject::connect(win, &QWindow::widthChanged, blurSync, &BlurSync::refresh);
-        QObject::connect(win, &QWindow::visibleChanged, blurSync, &BlurSync::refresh);
-        blurSync->refresh();
     }
 #endif
 

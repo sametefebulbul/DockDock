@@ -12,20 +12,20 @@ Window {
 
     readonly property int outerMargin: 20
     readonly property int maxBarWidth: 714
-    readonly property int windowHeight: 470
-    readonly property int maxPanelHeight: 430
+    readonly property int windowHeight: 530
+    readonly property int maxPanelHeight: 490
     readonly property int collapsedPanelHeight: 72
     readonly property int expandedPanelHeight: 146
     readonly property int calculatorPanelHeight: 158
     readonly property int currencyPanelHeight: 366
-    readonly property int weatherPanelHeight: 426
+    readonly property int weatherPanelHeight: 486
     readonly property int resultsTopPadding: 10
     readonly property int resultItemHeight: 46
     readonly property int resultSpacing: 2
     readonly property int resultRowHeight: resultItemHeight + resultSpacing
     readonly property real panelHeight: panel.height
     readonly property int panelRadius: panel.radius
-    readonly property bool blurActive: win.visible && !win.closing && bar.opacity >= 0.99 && bar.scale >= 0.999
+    readonly property bool blurActive: win.visible && !win.closing && bar.opacity >= 0.98 && bar.scale >= 0.995
 
     property alias field: header.field
     property bool expanded: field.text.trim().length > 0
@@ -133,7 +133,8 @@ Window {
 
         if (!visible) {
             bar.opacity = 0
-            bar.scale = 0.985
+            bar.scale = 0.965
+            barOffset.y = -12
             show()
         }
 
@@ -171,7 +172,8 @@ Window {
         field.text = ""
         selectedIndex = 0
         bar.opacity = 0
-        bar.scale = 0.985
+        bar.scale = 0.965
+        barOffset.y = -12
         closing = false
     }
 
@@ -242,26 +244,55 @@ Window {
         NumberAnimation {
             target: bar
             property: "opacity"
+            from: 0
             to: 1
-            duration: 125
+            duration: 155
+            easing.type: Easing.OutQuart
+        }
+        NumberAnimation {
+            target: bar
+            property: "scale"
+            from: 0.965
+            to: 1.0
+            duration: 155
+            easing.type: Easing.OutQuart
+        }
+        NumberAnimation {
+            target: barOffset
+            property: "y"
+            from: -12
+            to: 0
+            duration: 155
+            easing.type: Easing.OutQuart
+        }
+    }
+
+    ParallelAnimation {
+        id: closeAnim
+        NumberAnimation {
+            target: bar
+            property: "opacity"
+            from: 1
+            to: 0
+            duration: 105
             easing.type: Easing.OutCubic
         }
         NumberAnimation {
             target: bar
             property: "scale"
-            to: 1
-            duration: 125
+            from: 1.0
+            to: 0.975
+            duration: 105
             easing.type: Easing.OutCubic
         }
-    }
-
-    NumberAnimation {
-        id: closeAnim
-        target: bar
-        property: "opacity"
-        to: 0
-        duration: 85
-        easing.type: Easing.OutCubic
+        NumberAnimation {
+            target: barOffset
+            property: "y"
+            from: 0
+            to: -8
+            duration: 105
+            easing.type: Easing.OutCubic
+        }
         onFinished: {
             if (!win.closing)
                 return
@@ -279,8 +310,12 @@ Window {
         id: bar
         anchors.fill: parent
         opacity: 0
-        scale: 0.985
+        scale: 0.965
         transformOrigin: Item.Top
+        transform: Translate {
+            id: barOffset
+            y: -12
+        }
 
         RectangularShadow {
             anchors.fill: panel
@@ -311,7 +346,7 @@ Window {
 
             Behavior on height {
                 enabled: win.visible
-                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: 175; easing.type: Easing.OutQuart }
             }
 
             MouseArea {
@@ -465,8 +500,27 @@ Window {
                     interactive: false
                     model: win.results
 
+                    Rectangle {
+                        id: selectionHighlight
+                        objectName: "selectionHighlight"
+                        z: 0
+                        x: 0
+                        y: win.selectedIndex * win.resultRowHeight
+                        width: resultsList.width
+                        height: win.resultItemHeight
+                        radius: 12
+                        color: "#2b9fb4ff"
+                        border.width: 1
+                        border.color: "#2eaab8ff"
+                        visible: win.hasResults
+                        Behavior on y {
+                            NumberAnimation { duration: 115; easing.type: Easing.OutQuart }
+                        }
+                    }
+
                     delegate: Item {
                         id: resultRow
+                        z: 1
                         required property int index
                         required property var modelData
                         width: ListView.view.width
@@ -474,15 +528,6 @@ Window {
                         readonly property int rowIndex: index
                         readonly property bool selected: rowIndex === win.selectedIndex
                         readonly property var entry: modelData
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 12
-                            color: resultRow.selected ? "#2b9fb4ff" : "transparent"
-                            border.width: resultRow.selected ? 1 : 0
-                            border.color: "#2eaab8ff"
-                            Behavior on color { ColorAnimation { duration: 90 } }
-                        }
 
                         Item {
                             id: resultIconSlot

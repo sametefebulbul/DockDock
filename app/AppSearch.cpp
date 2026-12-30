@@ -14,18 +14,24 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileInfoList>
+#include <QFileSystemWatcher>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QPainter>
 #include <QProcess>
 #include <QSet>
 #include <QStringList>
+#include <QDateTime>
 #include <QUrl>
 #include <QVariantMap>
 #include <QVector>
 
 #include <algorithm>
 #include <utility>
+
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#endif
 
 #ifdef DOCKDOCK_HAVE_QTSVG
 #include <QSvgRenderer>
@@ -39,6 +45,7 @@
 #include <KApplicationTrader>
 #include <KIO/ApplicationLauncherJob>
 #include <KService>
+#include <KSycoca>
 #endif
 
 namespace
@@ -76,9 +83,8 @@ bool isSubsequence(const QString &needle, const QString &haystack)
     return false;
 }
 
-int fieldScore(const QString &field, const QString &token, int weight)
+int fieldScore(const QString &text, const QString &token, int weight)
 {
-    const QString text = normalized(field);
     if (text.isEmpty() || token.isEmpty()) {
         return 0;
     }
@@ -97,49 +103,32 @@ int fieldScore(const QString &field, const QString &token, int weight)
     return 0;
 }
 
-int scoreCandidate(const Candidate &candidate,
-                   const QString &query,
-                   const QStringList &tokens,
-                   const QStringList &keywords,
-                   const QString &comment)
+qint64 directoryStampNs(const QString &path, bool *exists)
 {
-    const QString name = candidate.name;
-    const QString detail = candidate.detail;
-    const QString target = candidate.targetValue;
-
-    int total = 0;
-    for (const QString &token : tokens) {
-        int best = 0;
-        best = qMax(best, fieldScore(name, token, 100));
-        if (!detail.isEmpty()) {
-            best = qMax(best, fieldScore(detail, token, 55));
+#ifdef Q_OS_UNIX
+    struct stat st;
+    if (::stat(QFile::encodeName(path).constData(), &st) == 0 && S_ISDIR(st.st_mode)) {
+        if (exists) {
+            *exists = true;
         }
-        for (const QString &keyword : keywords) {
-            best = qMax(best, fieldScore(keyword, token, 45));
-        }
-        if (!comment.isEmpty()) {
-            best = qMax(best, fieldScore(comment, token, 30));
-        }
-        best = qMax(best, fieldScore(target, token, 20));
-        if (best == 0) {
-            return 0;
-        }
-        total += best;
+#if defined(Q_OS_DARWIN)
+        return qint64(st.st_mtimespec.tv_sec) * 1000000000LL + qint64(st.st_mtimespec.tv_nsec);
+#else
+        return qint64(st.st_mtim.tv_sec) * 1000000000LL + qint64(st.st_mtim.tv_nsec);
+#endif
     }
-
-    const QString q = normalized(query);
-    const QString nameNormalized = normalized(name);
-    if (!q.isEmpty()) {
-        if (nameNormalized == q) {
-            total += 1000;
-        } else if (nameNormalized.startsWith(q)) {
-            total += 500;
-        } else if (nameNormalized.contains(q)) {
-            total += 250;
-        }
+    if (exists) {
+        *exists = false;
     }
-
-    return total;
+    return 0;
+#else
+    const QFileInfo info(path);
+    const bool ok = info.exists() && info.isDir();
+    if (exists) {
+        *exists = ok;
+    }
+    return ok ? info.lastModified().toMSecsSinceEpoch() * 1000000LL : 0;
+#endif
 }
 
 QString makeId(const QString &prefix, const QString &value)
@@ -644,23 +633,85 @@ QImage resolveDesktopIconImage(const QString &iconValue)
 AppSearch::AppSearch(QObject *parent)
     : QObject(parent)
 {
+    m_watcher = new QFileSystemWatcher(this);
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this,
+            [this](const QString &) { invalidateIndex(); });
+
+#ifdef DOCKDOCK_SEARCH
+    if (KSycoca *sycoca = KSycoca::self()) {
+        connect(sycoca, &KSycoca::databaseChanged, this,
+                [this]() { invalidateIndex(); });
+    }
+#endif
 }
 
-QVariantList AppSearch::search(const QString &query)
+void AppSearch::invalidateIndex()
 {
-    m_targets.clear();
+    m_indexReady = false;
+    m_index.clear();
+    m_iconCache.clear();
+}
 
-    const QString trimmed = query.trimmed();
-    if (trimmed.isEmpty()) {
-        return {};
+void AppSearch::refreshWatchers(const QStringList &roots)
+{
+    if (!m_watcher) {
+        return;
     }
 
-    const QStringList tokens = normalized(trimmed).split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    if (tokens.isEmpty()) {
-        return {};
+    QStringList existing;
+    for (const QString &root : roots) {
+        if (QFileInfo(root).isDir()) {
+            existing.append(root);
+        }
+    }
+    existing.removeDuplicates();
+    existing.sort();
+
+    QStringList current = m_watcher->directories();
+    current.sort();
+    if (existing == current) {
+        m_watchedRoots = existing;
+        return;
     }
 
-    QVector<Candidate> candidates;
+    if (!current.isEmpty()) {
+        m_watcher->removePaths(current);
+    }
+    if (!existing.isEmpty()) {
+        m_watcher->addPaths(existing);
+    }
+    m_watchedRoots = m_watcher->directories();
+}
+
+namespace {
+QStringList watchedIndexRoots()
+{
+    QStringList roots = appImageRoots();
+    const QString dataHome = qEnvironmentVariable("XDG_DATA_HOME").isEmpty()
+        ? QDir(QDir::homePath()).filePath(QStringLiteral(".local/share"))
+        : qEnvironmentVariable("XDG_DATA_HOME");
+    if (!dataHome.isEmpty()) {
+        roots.append(QDir(dataHome).filePath(QStringLiteral("applications")));
+        roots.append(QDir(dataHome).filePath(QStringLiteral("icons")));
+    }
+    const QString dataDirsEnv = qEnvironmentVariable("XDG_DATA_DIRS");
+    const QStringList dataDirs = dataDirsEnv.isEmpty()
+        ? QStringList{QStringLiteral("/usr/local/share"), QStringLiteral("/usr/share")}
+        : dataDirsEnv.split(QLatin1Char(':'), Qt::SkipEmptyParts);
+    for (const QString &dir : dataDirs) {
+        if (!dir.isEmpty()) {
+            roots.append(QDir(dir).filePath(QStringLiteral("applications")));
+        }
+    }
+    roots.removeDuplicates();
+    return roots;
+}
+} // namespace
+
+void AppSearch::rebuildIndex()
+{
+    m_index.clear();
+    m_iconCache.clear();
 
 #ifdef DOCKDOCK_SEARCH
     const KService::List services = KApplicationTrader::query([](const KService::Ptr &service) {
@@ -702,70 +753,211 @@ QVariantList AppSearch::search(const QString &query)
             detail = storageId;
         }
 
-        Candidate candidate;
-        candidate.name = name;
-        candidate.detail = detail;
-        candidate.id = makeId(QStringLiteral("desktop"), storageId);
-        candidate.sortName = name;
-        candidate.targetValue = storageId;
-        candidate.iconName = service->icon().trimmed();
-        candidate.kind = 0;
-
+        IndexedEntry entry;
+        entry.name = name;
+        entry.detail = detail;
+        entry.id = makeId(QStringLiteral("desktop"), storageId);
+        entry.sortName = name;
+        entry.targetValue = storageId;
+        entry.iconName = service->icon().trimmed();
+        entry.kind = 0;
+        entry.normalizedName = normalized(entry.name);
+        entry.normalizedDetail = normalized(entry.detail);
+        entry.normalizedTarget = normalized(entry.targetValue);
+        entry.normalizedComment = normalized(comment);
         const QStringList keywords = service->keywords();
-        candidate.score = scoreCandidate(candidate, trimmed, tokens, keywords, comment);
-        if (candidate.score <= 0) {
-            continue;
+        for (const QString &keyword : keywords) {
+            const QString normalizedKeyword = normalized(keyword);
+            if (!normalizedKeyword.isEmpty()) {
+                entry.normalizedKeywords.append(normalizedKeyword);
+            }
         }
-
-        candidates.append(candidate);
+        entry.normalizedKeywords.removeDuplicates();
+        m_index.append(entry);
     }
 #endif
 
     const QVector<Candidate> appImages = discoverAppImages();
-    for (Candidate candidate : appImages) {
-        const QStringList keywords;
-        candidate.score = scoreCandidate(candidate, trimmed, tokens, keywords, QString());
-        if (candidate.score <= 0) {
-            continue;
-        }
-        candidates.append(candidate);
+    for (const Candidate &candidate : appImages) {
+        IndexedEntry entry;
+        entry.name = candidate.name;
+        entry.detail = candidate.detail;
+        entry.id = candidate.id;
+        entry.sortName = candidate.sortName;
+        entry.targetValue = candidate.targetValue;
+        entry.iconName = candidate.iconName;
+        entry.kind = candidate.kind;
+        entry.normalizedName = normalized(entry.name);
+        entry.normalizedDetail = normalized(entry.detail);
+        entry.normalizedTarget = normalized(entry.targetValue);
+        m_index.append(entry);
     }
 
-    std::sort(candidates.begin(), candidates.end(), [](const Candidate &a, const Candidate &b) {
+    const QStringList roots = watchedIndexRoots();
+    m_dirStamps.clear();
+    m_dirStamps.reserve(roots.size());
+    for (const QString &root : roots) {
+        DirStamp stamp;
+        stamp.path = root;
+        stamp.mtimeNs = directoryStampNs(root, &stamp.exists);
+        m_dirStamps.append(stamp);
+    }
+    m_indexHome = QDir::homePath();
+    m_indexHomeEnv = qEnvironmentVariable("HOME");
+    m_indexXdgDataHome = qEnvironmentVariable("XDG_DATA_HOME");
+    m_indexXdgDataDirs = qEnvironmentVariable("XDG_DATA_DIRS");
+    refreshWatchers(roots);
+    m_indexReady = true;
+}
+
+void AppSearch::ensureIndex()
+{
+    bool stale = !m_indexReady
+        || m_indexHome != QDir::homePath()
+        || m_indexHomeEnv != qEnvironmentVariable("HOME")
+        || m_indexXdgDataHome != qEnvironmentVariable("XDG_DATA_HOME")
+        || m_indexXdgDataDirs != qEnvironmentVariable("XDG_DATA_DIRS");
+
+    const QStringList roots = watchedIndexRoots();
+    if (!stale) {
+        if (m_dirStamps.size() != roots.size()) {
+            stale = true;
+        } else {
+            for (int i = 0; i < roots.size(); ++i) {
+                const DirStamp &previous = m_dirStamps.at(i);
+                if (previous.path != roots.at(i)) {
+                    stale = true;
+                    break;
+                }
+                bool exists = false;
+                const qint64 mtimeNs = directoryStampNs(roots.at(i), &exists);
+                if (previous.exists != exists || previous.mtimeNs != mtimeNs) {
+                    stale = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (stale) {
+        rebuildIndex();
+    }
+}
+
+QVariantList AppSearch::search(const QString &query)
+{
+    m_targets.clear();
+
+    const QString trimmed = query.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+
+    const QString normalizedQuery = normalized(trimmed);
+    const QStringList tokens = normalizedQuery.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (tokens.isEmpty()) {
+        return {};
+    }
+
+    ensureIndex();
+
+    struct ScoredEntry {
+        const IndexedEntry *entry = nullptr;
+        int score = 0;
+    };
+
+    QVector<ScoredEntry> candidates;
+    candidates.reserve(m_index.size());
+    for (const IndexedEntry &entry : m_index) {
+        int total = 0;
+        bool matched = true;
+        for (const QString &token : tokens) {
+            int best = 0;
+            best = qMax(best, fieldScore(entry.normalizedName, token, 100));
+            if (!entry.normalizedDetail.isEmpty()) {
+                best = qMax(best, fieldScore(entry.normalizedDetail, token, 55));
+            }
+            for (const QString &keyword : entry.normalizedKeywords) {
+                best = qMax(best, fieldScore(keyword, token, 45));
+            }
+            if (!entry.normalizedComment.isEmpty()) {
+                best = qMax(best, fieldScore(entry.normalizedComment, token, 30));
+            }
+            best = qMax(best, fieldScore(entry.normalizedTarget, token, 20));
+            if (best == 0) {
+                matched = false;
+                break;
+            }
+            total += best;
+        }
+        if (!matched) {
+            continue;
+        }
+
+        if (!normalizedQuery.isEmpty()) {
+            if (entry.normalizedName == normalizedQuery) {
+                total += 1000;
+            } else if (entry.normalizedName.startsWith(normalizedQuery)) {
+                total += 500;
+            } else if (entry.normalizedName.contains(normalizedQuery)) {
+                total += 250;
+            }
+        }
+
+        if (total > 0) {
+            candidates.append(ScoredEntry{&entry, total});
+        }
+    }
+
+    std::sort(candidates.begin(), candidates.end(), [](const ScoredEntry &a, const ScoredEntry &b) {
         if (a.score != b.score) {
             return a.score > b.score;
         }
-        const int byName = QString::localeAwareCompare(a.sortName, b.sortName);
+        const int byName = QString::localeAwareCompare(a.entry->sortName, b.entry->sortName);
         if (byName != 0) {
             return byName < 0;
         }
-        return a.id < b.id;
+        return a.entry->id < b.entry->id;
     });
 
     QVariantList results;
     QSet<QString> seenResultIds;
-    for (const Candidate &candidate : candidates) {
+    for (const ScoredEntry &scored : candidates) {
         if (results.size() >= 6) {
             break;
         }
+        const IndexedEntry &candidate = *scored.entry;
         if (seenResultIds.contains(candidate.id)) {
             continue;
         }
         seenResultIds.insert(candidate.id);
 
-        QImage iconImage;
-        if (candidate.kind == 1) {
-            iconImage = AppImageIcon::extract(candidate.targetValue);
-        } else {
-            iconImage = resolveDesktopIconImage(candidate.iconName);
+        QString iconUrl;
+        bool resolveIcon = true;
+        const auto cachedIcon = m_iconCache.constFind(candidate.id);
+        if (cachedIcon != m_iconCache.constEnd() && cachedIcon->resolved) {
+            if (cachedIcon->url.isEmpty()
+                || AppIconStore::instance().contains(candidate.id)) {
+                iconUrl = cachedIcon->url;
+                resolveIcon = false;
+            }
         }
 
-        QString iconUrl;
-        if (!iconImage.isNull()) {
-            AppIconStore::instance().registerImage(candidate.id, iconImage);
-            iconUrl = QStringLiteral("image://appicon/") + candidate.id;
-        } else {
-            AppIconStore::instance().registerImage(candidate.id, QImage());
+        if (resolveIcon) {
+            QImage iconImage;
+            if (candidate.kind == 1) {
+                iconImage = AppImageIcon::extract(candidate.targetValue);
+            } else {
+                iconImage = resolveDesktopIconImage(candidate.iconName);
+            }
+
+            if (!iconImage.isNull()) {
+                AppIconStore::instance().registerImage(candidate.id, iconImage);
+                iconUrl = QStringLiteral("image://appicon/") + candidate.id;
+            } else {
+                AppIconStore::instance().registerImage(candidate.id, QImage());
+            }
+            m_iconCache.insert(candidate.id, IconCacheEntry{iconUrl, true});
         }
 
         QVariantMap item;

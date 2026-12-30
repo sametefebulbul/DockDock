@@ -64,6 +64,7 @@ private slots:
     void invalidLaunchIdReturnsFalse();
     void resultsAreCappedAtSix();
     void launchRunsFixtureScript();
+    void indexCacheRefreshesForRuntimeAppImages();
 
 private:
     QString m_home;
@@ -204,6 +205,42 @@ void TestSearch::launchRunsFixtureScript()
 
     QVERIFY(search.launch(id));
     QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(m_markerPath), 5000);
+}
+
+void TestSearch::indexCacheRefreshesForRuntimeAppImages()
+{
+    const QString fileName = QStringLiteral("Runtime Cache Probe.AppImage");
+    const QString path = m_applicationsDir + QLatin1Char('/') + fileName;
+    QFile::remove(path);
+
+    AppSearch search;
+    QVERIFY(!containsNamedResult(search.search(QStringLiteral("Runtime Cache Probe")),
+                                 QStringLiteral("Runtime Cache Probe")));
+    QVERIFY(search.search(QStringLiteral("Cool App")).size() > 0);
+
+    const QString script = QStringLiteral("#!/bin/sh\nexit 0\n");
+    QVERIFY(writeScript(path, script, true));
+
+    QTRY_VERIFY_WITH_TIMEOUT(
+        containsNamedResult(search.search(QStringLiteral("Runtime Cache Probe")),
+                            QStringLiteral("Runtime Cache Probe")),
+        2000);
+    const QVariantList added = search.search(QStringLiteral("Runtime Cache Probe"));
+
+    const QVariantList repeated = search.search(QStringLiteral("Runtime Cache Probe"));
+    QVERIFY(containsNamedResult(repeated, QStringLiteral("Runtime Cache Probe")));
+    QCOMPARE(repeated.size(), added.size());
+    QCOMPARE(repeated.first().toMap().value(QStringLiteral("id")).toString(),
+             added.first().toMap().value(QStringLiteral("id")).toString());
+
+    QVERIFY(QFile::remove(path));
+
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !containsNamedResult(search.search(QStringLiteral("Runtime Cache Probe")),
+                             QStringLiteral("Runtime Cache Probe")),
+        2000);
+    QVERIFY(containsNamedResult(search.search(QStringLiteral("Cool App")),
+                                QStringLiteral("My Cool App With Spaces")));
 }
 
 int main(int argc, char **argv)

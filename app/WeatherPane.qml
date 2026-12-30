@@ -59,7 +59,7 @@ Item {
     readonly property bool overlayOpen: permissionVisible || searchOpen
 
     readonly property real hourlyColumnWidth: Math.max(1, (width - 36) / 8)
-    readonly property real dailyRowHeight: 18
+    readonly property real dailyRowHeight: 27
 
     signal overlayClosed()
 
@@ -222,6 +222,8 @@ Item {
             color: locationMouse.containsMouse ? "#2b9fb4ff" : "#14ffffff"
             border.width: 1
             border.color: locationMouse.containsMouse ? "#66aab8ff" : "#2effffff"
+            scale: locationMouse.pressed ? 0.96 : 1
+            Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
             Behavior on color { ColorAnimation { duration: 100 } }
 
@@ -267,6 +269,8 @@ Item {
             color: refreshMouse.containsMouse ? "#2b9fb4ff" : "#12ffffff"
             border.width: 1
             border.color: refreshMouse.containsMouse ? "#66aab8ff" : "#2effffff"
+            scale: refreshMouse.pressed ? 0.96 : 1
+            Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Hava durumunu yenile")
@@ -308,6 +312,8 @@ Item {
             color: root.copied ? "#2a9fd6a8" : (copyMouse.containsMouse ? "#2b9fb4ff" : "#12ffffff")
             border.width: 1
             border.color: root.copied ? "#559fd6a8" : (copyMouse.containsMouse ? "#66aab8ff" : "#2effffff")
+            scale: copyMouse.pressed ? 0.96 : 1
+            Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
             Behavior on color { ColorAnimation { duration: 100 } }
 
@@ -469,7 +475,7 @@ Item {
         anchors.right: parent.right
         anchors.leftMargin: 18
         anchors.rightMargin: 18
-        height: 82
+        height: 88
 
         Text {
             id: hourlyTitle
@@ -488,7 +494,7 @@ Item {
             anchors.topMargin: 3
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 60
+            height: 66
             spacing: 0
 
             Repeater {
@@ -499,11 +505,11 @@ Item {
                     required property int index
                     required property var modelData
                     width: root.hourlyColumnWidth
-                    height: 60
+                    height: 66
 
                     Column {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: 2
+                        spacing: 1
 
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -518,8 +524,8 @@ Item {
 
                         WeatherIcon {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: 22
-                            height: 22
+                            width: 26
+                            height: 26
                             kind: hourCell.modelData && hourCell.modelData.iconKind
                                 ? String(hourCell.modelData.iconKind) : "clear-day"
                         }
@@ -620,19 +626,19 @@ Item {
 
                     WeatherIcon {
                         anchors.left: parent.left
-                        anchors.leftMargin: 46
+                        anchors.leftMargin: 48
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 18
-                        height: 18
+                        width: 26
+                        height: 26
                         kind: dayRow.modelData && dayRow.modelData.iconKind
                             ? String(dayRow.modelData.iconKind) : "clear-day"
                     }
 
                     Text {
                         anchors.left: parent.left
-                        anchors.leftMargin: 74
+                        anchors.leftMargin: 82
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 38
+                        width: 40
                         horizontalAlignment: Text.AlignRight
                         text: dayRow.modelData && dayRow.modelData.precipText
                             ? String(dayRow.modelData.precipText) : ""
@@ -644,9 +650,9 @@ Item {
 
                     Text {
                         anchors.left: parent.left
-                        anchors.leftMargin: 124
+                        anchors.leftMargin: 132
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 30
+                        width: 32
                         horizontalAlignment: Text.AlignRight
                         text: dayRow.modelData && dayRow.modelData.minText
                             ? String(dayRow.modelData.minText) : ""
@@ -659,7 +665,7 @@ Item {
                     Rectangle {
                         id: barTrack
                         anchors.left: parent.left
-                        anchors.leftMargin: 162
+                        anchors.leftMargin: 174
                         anchors.right: maxLabel.left
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
@@ -687,7 +693,7 @@ Item {
                         id: maxLabel
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 34
+                        width: 36
                         horizontalAlignment: Text.AlignRight
                         text: dayRow.modelData && dayRow.modelData.maxText
                             ? String(dayRow.modelData.maxText) : ""
@@ -846,6 +852,8 @@ Item {
                     color: retryMouse.containsMouse ? "#2b9fb4ff" : "#14ffffff"
                     border.width: 1
                     border.color: retryMouse.containsMouse ? "#66aab8ff" : "#2effffff"
+                    scale: retryMouse.pressed ? 0.96 : 1
+                    Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Canlı konumu tekrar dene")
@@ -887,6 +895,8 @@ Item {
                     color: acceptMouse.containsMouse ? "#4aa7b8ff" : "#339fb4ff"
                     border.width: 1
                     border.color: "#6fb8c8ff"
+                    scale: acceptMouse.pressed ? 0.96 : 1
+                    Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Canlı konum kullan")
@@ -927,6 +937,8 @@ Item {
                     color: manualMouse.containsMouse ? "#2b9fb4ff" : "#14ffffff"
                     border.width: 1
                     border.color: manualMouse.containsMouse ? "#66aab8ff" : "#2effffff"
+                    scale: manualMouse.pressed ? 0.96 : 1
+                    Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Şehri elle seç")
@@ -1039,6 +1051,8 @@ Item {
                 color: liveMouse.containsMouse ? "#2b9fb4ff" : "#0dffffff"
                 border.width: 1
                 border.color: liveMouse.containsMouse ? "#66aab8ff" : "#2effffff"
+                scale: liveMouse.pressed ? 0.96 : 1
+                Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Canlı konumu kullan")
@@ -1077,6 +1091,8 @@ Item {
                 color: searchCloseMouse.containsMouse ? "#20ffffff" : "#0dffffff"
                 border.width: 1
                 border.color: "#2effffff"
+                scale: searchCloseMouse.pressed ? 0.96 : 1
+                Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Şehir aramayı kapat")
