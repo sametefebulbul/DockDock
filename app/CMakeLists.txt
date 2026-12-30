@@ -28,6 +28,19 @@ qt_add_resources(dockdock "qml" PREFIX "/" FILES Main.qml SearchHeader.qml Actio
 target_link_libraries(dockdock PRIVATE Qt6::Quick Qt6::QuickControls2 dockdock_currency dockdock_weather dockdock_search)
 install(TARGETS dockdock RUNTIME DESTINATION bin)
 if(WIN32)
+    target_sources(dockdock_search PRIVATE
+        platform/win/WinShortcutRules.h
+        platform/win/WinAppSearch.h
+        platform/win/WinAppSearch.cpp
+    )
+    target_link_libraries(dockdock_search PUBLIC shell32 ole32 gdi32 user32)
+    target_sources(dockdock PRIVATE
+        platform/win/WinPlatform.h
+        platform/win/WinPlatform.cpp
+        platform/win/dockdock.rc
+    )
+    target_include_directories(dockdock PRIVATE "${CMAKE_SOURCE_DIR}/packaging/assets")
+    target_link_libraries(dockdock PRIVATE Qt6::Network user32 dwmapi shell32 ole32 gdi32 advapi32)
     set_target_properties(dockdock PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 if(UNIX AND NOT APPLE)

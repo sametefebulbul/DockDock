@@ -17,6 +17,9 @@
 #include "Calculator.h"
 #include "CurrencyService.h"
 #include "WeatherService.h"
+#ifdef Q_OS_WIN
+#include "platform/win/WinPlatform.h"
+#endif
 #ifdef DOCKDOCK_LAYERSHELL
 #include <LayerShellQt/Window>
 #include <QScreen>
@@ -75,6 +78,17 @@ static QRegion roundedRectRegion(int x, int y, int w, int h, int r) {
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv); app.setApplicationName("DockDock"); app.setQuitOnLastWindowClosed(false);
     const auto args = app.arguments(); bool showAtStart = true;
+#ifdef Q_OS_WIN
+    WinPlatform winPlatform;
+    const QString serverName = WinPlatform::defaultServerName();
+    if (!winPlatform.startServer(serverName)) {
+        if (!WinPlatform::notifyExistingInstance(serverName)) {
+            qCritical() << "DockDock: Windows single-instance notify failed";
+            return 1;
+        }
+        return 0;
+    }
+#else
 #ifdef DOCKDOCK_DBUS
     showAtStart = args.contains("--show");
 #endif
@@ -97,6 +111,7 @@ int main(int argc, char** argv) {
 #endif
         return 0;
     }
+#endif
     AppSearch appSearch;
     Calculator calculator;
     CurrencyService currency;
@@ -128,7 +143,11 @@ int main(int argc, char** argv) {
             int blurR = 0;
         };
         auto surfaceState = std::make_shared<SurfaceState>();
-        auto refreshSurface = [win, root, surfaceState, &app] {
+        auto refreshSurface = [win, root, surfaceState, &app
+#ifdef Q_OS_WIN
+            , &winPlatform
+#endif
+        ] {
             constexpr int outerMargin = 20;
             const int w = win->width() - 2 * outerMargin;
             const int h = qRound(root->property("panelHeight").toReal());
@@ -172,6 +191,12 @@ int main(int argc, char** argv) {
                     surfaceState->blurH = h;
                     surfaceState->blurR = r;
                 }
+            }
+#endif
+#ifdef Q_OS_WIN
+            if (app.platformName() != QLatin1String("offscreen")) {
+                winPlatform.applySurface(win, outerMargin, outerMargin, w, h, r,
+                                         valid && root->property("blurActive").toBool());
             }
 #endif
         };
@@ -254,6 +279,15 @@ int main(int argc, char** argv) {
     if (!bus.registerObject("/Launcher", &bridge, QDBusConnection::ExportAllSlots) || !bus.registerService("org.dockdock.Launcher")) {
         qCritical() << "DockDock: D-Bus registration failed";
         return 1;
+    }
+#endif
+#ifdef Q_OS_WIN
+    winPlatform.setShowHandler(showBar);
+    if (!winPlatform.registerHotkey()) {
+        qWarning() << "DockDock: Alt+Space global hotkey registration failed";
+    }
+    if (win) {
+        winPlatform.attachWindow(win);
     }
 #endif
     if (showAtStart) QTimer::singleShot(0, &app, showBar);

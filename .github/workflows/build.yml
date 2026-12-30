@@ -1,0 +1,146 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          arch: win64_msvc2022_64
+          modules: qtpositioning
+          cache: true
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Locate or install Inno Setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Find-Iscc {
+            $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($command) { return $command.Source }
+            $roots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) |
+              Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+            foreach ($root in $roots) {
+              $candidate = Join-Path $root "Inno Setup 6\ISCC.exe"
+              if (Test-Path $candidate) { return $candidate }
+            }
+            return $null
+          }
+
+          $iscc = Find-Iscc
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "Chocolatey install of Inno Setup failed" }
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc) { throw "ISCC.exe (Inno Setup 6) not found" }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Using Inno Setup compiler: $iscc"
+
+      - name: Configure
+        shell: pwsh
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --config Release
+
+      - name: Test
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Stage, deploy and package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stage = Join-Path $PWD "dist\DockDock"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          $exe = Join-Path $PWD "build\app\dockdock.exe"
+          if (-not (Test-Path $exe)) {
+            $found = Get-ChildItem -Path build -Recurse -Filter dockdock.exe |
+              Where-Object { $_.FullName -notmatch "CMakeFiles" } |
+              Select-Object -First 1
+            if ($null -eq $found) { throw "dockdock.exe not found" }
+            $exe = $found.FullName
+          }
+          Copy-Item -Force $exe (Join-Path $stage "dockdock.exe")
+          Copy-Item -Force "packaging\assets\dockdock.ico" (Join-Path $stage "dockdock.ico")
+
+          $windeployqt = (Get-Command windeployqt.exe).Source
+          & $windeployqt --qmldir app --release --no-translations (Join-Path $stage "dockdock.exe")
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
+
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath "dist\DockDock-Windows-Portable.zip" -Force
+
+          $iscc = $env:ISCC
+          if (-not $iscc -or -not (Test-Path $iscc)) { throw "ISCC.exe not found" }
+          & $iscc "/DSourceDir=$stage" "packaging\windows\DockDock.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          if (-not (Test-Path "dist\DockDock-Setup.exe")) { throw "DockDock-Setup.exe missing" }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DockDock-Windows
+          if-no-files-found: error
+          path: |
+            dist/DockDock-Setup.exe
+            dist/DockDock-Windows-Portable.zip
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt 6 and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake ninja-build \
+            qt6-base-dev qt6-declarative-dev qt6-svg-dev qt6-positioning-dev \
+            libgl1-mesa-dev libxkbcommon-dev
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: DockDock-Windows
+          path: dist
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            dist/DockDock-Setup.exe \
+            dist/DockDock-Windows-Portable.zip \
+            --generate-notes

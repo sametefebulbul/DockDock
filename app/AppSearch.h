@@ -25,6 +25,7 @@ private:
         enum class Kind {
             Desktop,
             AppImage,
+            WinApp,
         };
 
         Kind kind;

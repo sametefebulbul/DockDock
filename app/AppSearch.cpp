@@ -1,6 +1,10 @@
 #include "AppSearch.h"
 #include "AppIconProvider.h"
 #include "AppImageIcon.h"
+#ifdef Q_OS_WIN
+#include "platform/win/WinAppSearch.h"
+#include "platform/win/WinShortcutRules.h"
+#endif
 
 #include <QCryptographicHash>
 #include <QCoreApplication>
@@ -18,6 +22,7 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QPainter>
+#include <QPair>
 #include <QProcess>
 #include <QSet>
 #include <QStringList>
@@ -224,6 +229,28 @@ QVector<Candidate> discoverAppImages()
 
     return candidates;
 }
+
+#ifdef Q_OS_WIN
+QVector<Candidate> discoverWindowsApps()
+{
+    QVector<Candidate> candidates;
+    const QVector<WinAppEntry> apps = WinAppSearch::discover();
+    for (const WinAppEntry &app : apps) {
+        if (app.path.isEmpty()) {
+            continue;
+        }
+        Candidate candidate;
+        candidate.name = app.name;
+        candidate.detail = QStringLiteral("Start Menu");
+        candidate.targetValue = app.path;
+        candidate.id = makeId(QStringLiteral("winapp"), app.path);
+        candidate.sortName = app.name;
+        candidate.kind = 2;
+        candidates.append(candidate);
+    }
+    return candidates;
+}
+#endif
 
 #ifdef DOCKDOCK_HAVE_QTSVG
 QImage renderSvgData(const QByteArray &data)
@@ -703,6 +730,34 @@ QStringList watchedIndexRoots()
             roots.append(QDir(dir).filePath(QStringLiteral("applications")));
         }
     }
+#ifdef Q_OS_WIN
+    const QStringList startMenuRoots = WinAppSearch::startMenuRoots();
+    for (const QString &root : startMenuRoots) {
+        roots.append(root);
+        if (root.isEmpty()) {
+            continue;
+        }
+        QVector<QPair<QString, int>> pending{{root, 0}};
+        while (!pending.isEmpty()) {
+            const auto current = pending.takeFirst();
+            if (current.second >= WinShortcutRules::kMaxScanDepth) {
+                continue;
+            }
+            const QDir dir(current.first);
+            if (!dir.exists()) {
+                continue;
+            }
+            const QFileInfoList subdirs = dir.entryInfoList(
+                QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
+                QDir::Name);
+            for (const QFileInfo &subdir : subdirs) {
+                const QString path = QDir::cleanPath(subdir.absoluteFilePath());
+                roots.append(path);
+                pending.append({path, current.second + 1});
+            }
+        }
+    }
+#endif
     roots.removeDuplicates();
     return roots;
 }
@@ -777,8 +832,11 @@ void AppSearch::rebuildIndex()
     }
 #endif
 
-    const QVector<Candidate> appImages = discoverAppImages();
-    for (const Candidate &candidate : appImages) {
+    QVector<Candidate> platformApps = discoverAppImages();
+#ifdef Q_OS_WIN
+    platformApps += discoverWindowsApps();
+#endif
+    for (const Candidate &candidate : platformApps) {
         IndexedEntry entry;
         entry.name = candidate.name;
         entry.detail = candidate.detail;
@@ -947,6 +1005,10 @@ QVariantList AppSearch::search(const QString &query)
             QImage iconImage;
             if (candidate.kind == 1) {
                 iconImage = AppImageIcon::extract(candidate.targetValue);
+#ifdef Q_OS_WIN
+            } else if (candidate.kind == 2) {
+                iconImage = WinAppSearch::icon(candidate.targetValue);
+#endif
             } else {
                 iconImage = resolveDesktopIconImage(candidate.iconName);
             }
@@ -968,7 +1030,13 @@ QVariantList AppSearch::search(const QString &query)
         results.append(item);
 
         Target target;
-        target.kind = candidate.kind == 1 ? Target::Kind::AppImage : Target::Kind::Desktop;
+        if (candidate.kind == 1) {
+            target.kind = Target::Kind::AppImage;
+        } else if (candidate.kind == 2) {
+            target.kind = Target::Kind::WinApp;
+        } else {
+            target.kind = Target::Kind::Desktop;
+        }
         target.value = candidate.targetValue;
         m_targets.insert(candidate.id, target);
     }
@@ -995,6 +1063,13 @@ bool AppSearch::launch(const QString &id)
             return false;
         }
         return QProcess::startDetached(canonical, QStringList(), QFileInfo(canonical).absolutePath());
+    }
+    case Target::Kind::WinApp: {
+#ifdef Q_OS_WIN
+        return WinAppSearch::launch(target.value);
+#else
+        return false;
+#endif
     }
     case Target::Kind::Desktop: {
 #ifdef DOCKDOCK_SEARCH

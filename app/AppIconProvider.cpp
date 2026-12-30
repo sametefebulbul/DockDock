@@ -12,7 +12,7 @@ AppIconStore &AppIconStore::instance()
 bool AppIconStore::isValidId(const QString &id)
 {
     static const QRegularExpression pattern(
-        QStringLiteral("^(?:desktop|appimage):[0-9a-f]{64}$"));
+        QStringLiteral("^(?:desktop|appimage|winapp):[0-9a-f]{64}$"));
     const QRegularExpressionMatch match = pattern.match(id);
     return match.hasMatch() && match.capturedLength() == id.size();
 }
