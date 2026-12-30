@@ -317,15 +317,22 @@ Window {
                 width: parent.width
                 height: win.calcActive ? win.calculatorPanelHeight - 72 : 74
                 z: 1
+                readonly property bool activeView: win.expanded && !win.hasResults && !win.currencyActive
                 query: header.field.text
                 calculatorActive: win.calcActive
                 calculatorResult: win.calcResult
                 calculatorError: win.calcError
-                enabled: win.expanded && !win.hasResults && !win.currencyActive
-                visible: !win.hasResults && !win.currencyActive
-                opacity: win.expanded && !win.hasResults && !win.currencyActive ? 1 : 0
+                enabled: activeView
+                visible: opacity > 0.005
+                opacity: activeView ? 1 : 0
+                transform: Translate {
+                    y: actions.activeView ? 0 : 8
+                    Behavior on y {
+                        NumberAnimation { duration: 155; easing.type: Easing.OutCubic }
+                    }
+                }
                 Behavior on opacity {
-                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: 145; easing.type: Easing.OutCubic }
                 }
                 onCopyRequested: {
                     header.field.selectAll()
@@ -338,16 +345,28 @@ Window {
 
             CurrencyPane {
                 id: currencyPane
+                objectName: "currencyPane"
                 y: 72
                 width: parent.width
                 height: win.currencyPanelHeight - 72
                 z: 2
                 service: win.currencyService
-                visible: win.currencyActive
                 enabled: win.currencyActive
+                visible: opacity > 0.005
                 opacity: win.currencyActive ? 1 : 0
+                scale: win.currencyActive ? 1 : 0.985
+                transformOrigin: Item.Top
+                transform: Translate {
+                    y: win.currencyActive ? 0 : 10
+                    Behavior on y {
+                        NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+                    }
+                }
                 Behavior on opacity {
-                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: 155; easing.type: Easing.OutCubic }
+                }
+                Behavior on scale {
+                    NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
                 }
                 onPickerClosed: header.field.forceActiveFocus()
             }
@@ -359,11 +378,17 @@ Window {
                 width: parent.width
                 height: Math.max(0, parent.height - 72)
                 z: 1
-                visible: win.hasResults
                 enabled: win.hasResults
+                visible: opacity > 0.005
                 opacity: win.hasResults ? 1 : 0
+                transform: Translate {
+                    y: win.hasResults ? 0 : 8
+                    Behavior on y {
+                        NumberAnimation { duration: 155; easing.type: Easing.OutCubic }
+                    }
+                }
                 Behavior on opacity {
-                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: 145; easing.type: Easing.OutCubic }
                 }
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Uygulama sonuçları")

@@ -112,10 +112,14 @@ Item {
     Item {
         id: normalContent
         anchors.fill: parent
-        visible: !root.calculatorActive
+        visible: opacity > 0.005
         opacity: root.calculatorActive ? 0 : 1
         enabled: !root.calculatorActive
-        Behavior on opacity { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+        transform: Translate {
+            y: root.calculatorActive ? -6 : 0
+            Behavior on y { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        }
+        Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
 
         Canvas {
             id: copyIcon
@@ -199,10 +203,14 @@ Item {
     Item {
         id: calculatorContent
         anchors.fill: parent
-        visible: root.calculatorActive
+        visible: opacity > 0.005
         opacity: root.calculatorActive ? 1 : 0
         enabled: root.calculatorActive
-        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        transform: Translate {
+            y: root.calculatorActive ? 0 : 8
+            Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        }
+        Behavior on opacity { NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
 
         Rectangle {
             id: calcBadge

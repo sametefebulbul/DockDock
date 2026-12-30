@@ -291,17 +291,20 @@ CurrencyService::~CurrencyService()
 
 QStringList CurrencyService::supportedCurrencies()
 {
+    // Most frequently used currencies first, followed by remaining ECB currencies.
     return {
-        QStringLiteral("AUD"), QStringLiteral("BRL"), QStringLiteral("CAD"),
-        QStringLiteral("CHF"), QStringLiteral("CNY"), QStringLiteral("CZK"),
-        QStringLiteral("DKK"), QStringLiteral("EUR"), QStringLiteral("GBP"),
-        QStringLiteral("HKD"), QStringLiteral("HUF"), QStringLiteral("IDR"),
-        QStringLiteral("ILS"), QStringLiteral("INR"), QStringLiteral("ISK"),
-        QStringLiteral("JPY"), QStringLiteral("KRW"), QStringLiteral("MXN"),
-        QStringLiteral("MYR"), QStringLiteral("NOK"), QStringLiteral("NZD"),
-        QStringLiteral("PHP"), QStringLiteral("PLN"), QStringLiteral("RON"),
-        QStringLiteral("SEK"), QStringLiteral("SGD"), QStringLiteral("THB"),
-        QStringLiteral("TRY"), QStringLiteral("USD"), QStringLiteral("ZAR"),
+        QStringLiteral("TRY"), QStringLiteral("USD"), QStringLiteral("EUR"),
+        QStringLiteral("GBP"), QStringLiteral("CHF"),
+        QStringLiteral("JPY"), QStringLiteral("CAD"), QStringLiteral("AUD"),
+        QStringLiteral("CNY"), QStringLiteral("SEK"),
+        QStringLiteral("NOK"), QStringLiteral("DKK"), QStringLiteral("PLN"),
+        QStringLiteral("BRL"), QStringLiteral("INR"),
+        QStringLiteral("KRW"), QStringLiteral("MXN"), QStringLiteral("SGD"),
+        QStringLiteral("HKD"), QStringLiteral("NZD"),
+        QStringLiteral("CZK"), QStringLiteral("HUF"), QStringLiteral("RON"),
+        QStringLiteral("ILS"), QStringLiteral("IDR"),
+        QStringLiteral("MYR"), QStringLiteral("PHP"), QStringLiteral("THB"),
+        QStringLiteral("ZAR"), QStringLiteral("ISK"),
     };
 }
 

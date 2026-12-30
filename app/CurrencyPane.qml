@@ -826,8 +826,14 @@ Item {
         id: pickerOverlay
         anchors.fill: parent
         z: 30
-        visible: root.pickerOpen
+        visible: opacity > 0.005
+        enabled: root.pickerOpen
+        opacity: root.pickerOpen ? 1 : 0
         color: "#b8070910"
+
+        Behavior on opacity {
+            NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+        }
 
         MouseArea {
             anchors.fill: parent
@@ -844,6 +850,17 @@ Item {
             color: "#f41a1e29"
             border.width: 1
             border.color: "#38ffffff"
+            scale: root.pickerOpen ? 1 : 0.96
+            transformOrigin: Item.Center
+            transform: Translate {
+                y: root.pickerOpen ? 0 : 10
+                Behavior on y {
+                    NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+                }
+            }
+            Behavior on scale {
+                NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+            }
 
             MouseArea {
                 anchors.fill: parent
