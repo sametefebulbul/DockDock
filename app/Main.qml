@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Effects
@@ -30,36 +31,42 @@ Window {
     property int selectedIndex: 0
     readonly property int maxResultCount: 6
 
+    // calculatorBackend is injected as a QML context property from C++.
+    // qmllint disable unqualified
     readonly property var calculation: {
         var query = field.text.trim()
         if (query.length === 0)
             return ({ active: false, result: "", error: "" })
-        if (typeof calculator === "undefined" || calculator === null || typeof calculator.evaluate !== "function")
+        if (typeof calculatorBackend === "undefined" || calculatorBackend === null || typeof calculatorBackend.evaluate !== "function")
             return ({ active: false, result: "", error: "" })
-        var value = calculator.evaluate(query)
+        var value = calculatorBackend.evaluate(query)
         if (!value)
             return ({ active: false, result: "", error: "" })
         return value
     }
+    // qmllint enable unqualified
     readonly property bool calcActive: calculation && calculation.active === true
     readonly property string calcResult: calcActive && calculation.result ? String(calculation.result) : ""
     readonly property string calcError: calcActive && calculation.error ? String(calculation.error) : ""
 
-    // Top matches for the current query, or an empty list when appSearch is unavailable.
+    // Top matches for the current query, or an empty list when appSearchBackend is unavailable.
+    // appSearchBackend is injected as a QML context property from C++.
+    // qmllint disable unqualified
     readonly property var results: {
         var query = field.text.trim()
         if (query.length === 0 || calcActive)
             return []
-        if (typeof appSearch === "undefined" || appSearch === null || typeof appSearch.search !== "function")
+        if (typeof appSearchBackend === "undefined" || appSearchBackend === null || typeof appSearchBackend.search !== "function")
             return []
-        var found = appSearch.search(query)
+        var found = appSearchBackend.search(query)
         if (!found)
             return []
         var items = []
-        for (var i = 0; i < found.length && i < maxResultCount; ++i)
+        for (let i = 0; i < found.length && i < maxResultCount; ++i)
             items.push(found[i])
         return items
     }
+    // qmllint enable unqualified
     readonly property bool hasResults: results.length > 0
     readonly property int resultsPanelHeight: Math.min(maxPanelHeight,
         collapsedPanelHeight + resultsTopPadding + resultRowHeight * results.length)
@@ -162,10 +169,12 @@ Window {
     function launchResult(item) {
         if (!item)
             return
-        if (typeof appSearch === "undefined" || appSearch === null || typeof appSearch.launch !== "function")
+        // qmllint disable unqualified
+        if (typeof appSearchBackend === "undefined" || appSearchBackend === null || typeof appSearchBackend.launch !== "function")
             return
-        if (appSearch.launch(item.id))
+        if (appSearchBackend.launch(item.id))
             closeBar()
+        // qmllint enable unqualified
     }
 
     Shortcut {
@@ -331,6 +340,8 @@ Window {
 
                     delegate: Item {
                         id: resultRow
+                        required property int index
+                        required property var modelData
                         width: ListView.view.width
                         height: win.resultItemHeight
                         readonly property int rowIndex: index
@@ -346,32 +357,58 @@ Window {
                             Behavior on color { ColorAnimation { duration: 90 } }
                         }
 
-                        Rectangle {
-                            id: resultIcon
+                        Item {
+                            id: resultIconSlot
                             anchors.left: parent.left
-                            anchors.leftMargin: 10
+                            anchors.leftMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 26
-                            height: 26
-                            radius: 7
-                            color: resultRow.selected ? "#3aadbbff" : "#1cffffff"
-                            border.width: 1
-                            border.color: resultRow.selected ? "#66adbbff" : "#24ffffff"
+                            width: 30
+                            height: 30
+                            readonly property string iconSource: resultRow.entry && resultRow.entry.icon ? String(resultRow.entry.icon) : ""
+                            property bool iconFailed: false
+                            onIconSourceChanged: iconFailed = false
 
-                            Text {
+                            Image {
+                                id: appIcon
+                                anchors.fill: parent
+                                source: resultIconSlot.iconSource
+                                sourceSize: Qt.size(64, 64)
+                                smooth: true
+                                mipmap: true
+                                fillMode: Image.PreserveAspectFit
+                                visible: resultIconSlot.iconSource.length > 0 && !resultIconSlot.iconFailed && status === Image.Ready
+                                onStatusChanged: {
+                                    if (status === Image.Error)
+                                        resultIconSlot.iconFailed = true
+                                }
+                            }
+
+                            Rectangle {
+                                id: resultIcon
                                 anchors.centerIn: parent
-                                text: (resultRow.entry && resultRow.entry.name ? resultRow.entry.name : "?").charAt(0).toUpperCase()
-                                color: resultRow.selected ? "#ffffff" : "#d7def0"
-                                font.family: "Adwaita Sans"
-                                font.pixelSize: 13
-                                font.weight: Font.DemiBold
-                                textFormat: Text.PlainText
+                                width: 26
+                                height: 26
+                                radius: 7
+                                color: resultRow.selected ? "#3aadbbff" : "#1cffffff"
+                                border.width: 1
+                                border.color: resultRow.selected ? "#66adbbff" : "#24ffffff"
+                                visible: !appIcon.visible
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: (resultRow.entry && resultRow.entry.name ? resultRow.entry.name : "?").charAt(0).toUpperCase()
+                                    color: resultRow.selected ? "#ffffff" : "#d7def0"
+                                    font.family: "Adwaita Sans"
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    textFormat: Text.PlainText
+                                }
                             }
                         }
 
                         Column {
-                            anchors.left: resultIcon.right
-                            anchors.leftMargin: 11
+                            anchors.left: resultIconSlot.right
+                            anchors.leftMargin: 9
                             anchors.right: resultKeycap.left
                             anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter

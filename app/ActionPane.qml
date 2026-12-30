@@ -34,8 +34,10 @@ Item {
         if (calculatorActive) {
             if (hasCalculationError || calculatorResult.length === 0)
                 return
-            if (typeof calculator !== "undefined" && calculator !== null && typeof calculator.copy === "function")
-                calculator.copy(calculatorResult)
+            // qmllint disable unqualified
+            if (typeof calculatorBackend !== "undefined" && calculatorBackend !== null && typeof calculatorBackend.copy === "function")
+                calculatorBackend.copy(calculatorResult)
+            // qmllint enable unqualified
             copied = true
             feedbackTimer.restart()
             return

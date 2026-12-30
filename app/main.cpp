@@ -13,6 +13,7 @@
 #include <memory>
 #include <cmath>
 #include "AppSearch.h"
+#include "AppIconProvider.h"
 #include "Calculator.h"
 #ifdef DOCKDOCK_LAYERSHELL
 #include <LayerShellQt/Window>
@@ -108,8 +109,9 @@ int main(int argc, char** argv) {
     AppSearch appSearch;
     Calculator calculator;
     QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty(QStringLiteral("appSearch"), &appSearch);
-    engine.rootContext()->setContextProperty(QStringLiteral("calculator"), &calculator);
+    engine.rootContext()->setContextProperty(QStringLiteral("appSearchBackend"), &appSearch);
+    engine.rootContext()->setContextProperty(QStringLiteral("calculatorBackend"), &calculator);
+    engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider());
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty()) { qCritical() << "DockDock: QML load failed"; return 1; }
     QObject* root = engine.rootObjects().first();

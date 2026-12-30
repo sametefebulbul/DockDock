@@ -1,6 +1,6 @@
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Test Gui)
+find_package(Qt6 REQUIRED COMPONENTS Test Gui Quick)
 
 add_executable(test_calculator test_calculator.cpp ../app/Calculator.h)
 target_include_directories(test_calculator PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../app")
@@ -23,4 +23,10 @@ add_test(NAME test_calculator COMMAND test_calculator)
 add_test(NAME test_trigger COMMAND test_trigger)
 if(TARGET test_search)
   add_test(NAME test_search COMMAND test_search)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET dockdock_search)
+  add_executable(test_icons test_icons.cpp)
+  target_compile_features(test_icons PRIVATE cxx_std_20)
+  target_link_libraries(test_icons PRIVATE Qt6::Test Qt6::Gui Qt6::Quick dockdock_search)
+  add_test(NAME test_icons COMMAND test_icons)
 endif()
