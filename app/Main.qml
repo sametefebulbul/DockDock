@@ -11,9 +11,14 @@ Window {
 
     readonly property int outerMargin: 20
     readonly property int maxBarWidth: 714
+    readonly property int windowHeight: 410
+    readonly property int maxPanelHeight: 370
     readonly property int collapsedPanelHeight: 72
     readonly property int expandedPanelHeight: 146
-    readonly property int expandedHeight: 2 * outerMargin + expandedPanelHeight
+    readonly property int resultsTopPadding: 10
+    readonly property int resultItemHeight: 46
+    readonly property int resultSpacing: 2
+    readonly property int resultRowHeight: resultItemHeight + resultSpacing
     readonly property real panelHeight: panel.height
     readonly property int panelRadius: panel.radius
     readonly property bool blurActive: win.visible && !win.closing && bar.opacity >= 0.99 && bar.scale >= 0.999
@@ -21,14 +26,42 @@ Window {
     property alias field: header.field
     property bool expanded: field.text.trim().length > 0
     property bool closing: false
+    property int selectedIndex: 0
+    readonly property int maxResultCount: 6
 
-    width: Screen.width > 0
-           ? Math.min(maxBarWidth, Screen.width)
-           : maxBarWidth
-    height: expandedHeight
+    // Top matches for the current query, or an empty list when appSearch is unavailable.
+    readonly property var results: {
+        var query = field.text.trim()
+        if (query.length === 0)
+            return []
+        if (typeof appSearch === "undefined" || appSearch === null || typeof appSearch.search !== "function")
+            return []
+        var found = appSearch.search(query)
+        if (!found)
+            return []
+        var items = []
+        for (var i = 0; i < found.length && i < maxResultCount; ++i)
+            items.push(found[i])
+        return items
+    }
+    readonly property bool hasResults: results.length > 0
+    readonly property int resultsPanelHeight: Math.min(maxPanelHeight,
+        collapsedPanelHeight + resultsTopPadding + resultRowHeight * results.length)
+    readonly property int targetPanelHeight: hasResults
+        ? resultsPanelHeight
+        : (expanded ? expandedPanelHeight : collapsedPanelHeight)
+
+    onResultsChanged: {
+        selectedIndex = 0
+        if (resultsList)
+            resultsList.positionViewAtBeginning()
+    }
+
+    width: Screen.width > 0 ? Math.min(maxBarWidth, Screen.width) : maxBarWidth
+    height: windowHeight
     x: Screen.width > 0 ? Math.round((Screen.width - width) / 2) : 0
     y: Screen.height > 0
-       ? Math.round(Math.max(outerMargin, Math.min(Screen.height - expandedHeight - outerMargin, Screen.height * 0.18)))
+       ? Math.round(Math.max(outerMargin, Math.min(Screen.height - windowHeight - outerMargin, Screen.height * 0.18)))
        : outerMargin
 
     onActiveChanged: {
@@ -80,9 +113,37 @@ Window {
 
     function resetBar() {
         field.text = ""
+        selectedIndex = 0
         bar.opacity = 0
         bar.scale = 0.985
         closing = false
+    }
+
+    function moveSelection(delta) {
+        if (!hasResults)
+            return
+        var count = results.length
+        selectedIndex = (selectedIndex + delta + count) % count
+        resultsList.positionViewAtIndex(selectedIndex, ListView.Contain)
+    }
+
+    function activateSelection() {
+        if (!hasResults) {
+            actions.copyQuery()
+            return
+        }
+        var item = results[selectedIndex]
+        if (item)
+            launchResult(item)
+    }
+
+    function launchResult(item) {
+        if (!item)
+            return
+        if (typeof appSearch === "undefined" || appSearch === null || typeof appSearch.launch !== "function")
+            return
+        if (appSearch.launch(item.id))
+            closeBar()
     }
 
     Shortcut {
@@ -153,7 +214,7 @@ Window {
             anchors.leftMargin: win.outerMargin
             anchors.right: parent.right
             anchors.rightMargin: win.outerMargin
-            height: win.expanded ? win.expandedPanelHeight : win.collapsedPanelHeight
+            height: win.targetPanelHeight
             radius: 22
             clip: true
             border.width: 1
@@ -179,7 +240,8 @@ Window {
                 height: 72
                 z: 1
                 onDismissed: win.closeBar()
-                onSubmitted: actions.copyQuery()
+                onSubmitted: win.activateSelection()
+                onMoveRequested: function(delta) { win.moveSelection(delta) }
             }
 
             ActionPane {
@@ -189,8 +251,9 @@ Window {
                 height: 74
                 z: 1
                 query: header.field.text
-                enabled: win.expanded
-                opacity: win.expanded ? 1 : 0
+                enabled: win.expanded && !win.hasResults
+                visible: !win.hasResults
+                opacity: win.expanded && !win.hasResults ? 1 : 0
                 Behavior on opacity {
                     NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                 }
@@ -200,6 +263,163 @@ Window {
                     header.field.deselect()
                     header.field.cursorPosition = header.field.length
                     header.field.forceActiveFocus()
+                }
+            }
+
+            Item {
+                id: resultsPane
+                objectName: "resultsPane"
+                y: 72
+                width: parent.width
+                height: Math.max(0, parent.height - 72)
+                z: 1
+                visible: win.hasResults
+                enabled: win.hasResults
+                opacity: win.hasResults ? 1 : 0
+                Behavior on opacity {
+                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                }
+                Accessible.role: Accessible.List
+                Accessible.name: qsTr("Uygulama sonuçları")
+
+                Rectangle {
+                    id: resultsDivider
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 1
+                    color: "#1fffffff"
+                }
+
+                ListView {
+                    id: resultsList
+                    objectName: "resultsList"
+                    anchors.fill: parent
+                    anchors.topMargin: 5
+                    anchors.bottomMargin: 5
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    clip: true
+                    spacing: win.resultSpacing
+                    interactive: false
+                    model: win.results
+
+                    delegate: Item {
+                        id: resultRow
+                        width: ListView.view.width
+                        height: win.resultItemHeight
+                        readonly property int rowIndex: index
+                        readonly property bool selected: rowIndex === win.selectedIndex
+                        readonly property var entry: modelData
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 12
+                            color: resultRow.selected ? "#2b9fb4ff" : "transparent"
+                            border.width: resultRow.selected ? 1 : 0
+                            border.color: "#2eaab8ff"
+                            Behavior on color { ColorAnimation { duration: 90 } }
+                        }
+
+                        Rectangle {
+                            id: resultIcon
+                            anchors.left: parent.left
+                            anchors.leftMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 26
+                            height: 26
+                            radius: 7
+                            color: resultRow.selected ? "#3aadbbff" : "#1cffffff"
+                            border.width: 1
+                            border.color: resultRow.selected ? "#66adbbff" : "#24ffffff"
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: (resultRow.entry && resultRow.entry.name ? resultRow.entry.name : "?").charAt(0).toUpperCase()
+                                color: resultRow.selected ? "#ffffff" : "#d7def0"
+                                font.family: "Adwaita Sans"
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                textFormat: Text.PlainText
+                            }
+                        }
+
+                        Column {
+                            anchors.left: resultIcon.right
+                            anchors.leftMargin: 11
+                            anchors.right: resultKeycap.left
+                            anchors.rightMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 1
+
+                            Text {
+                                width: parent.width
+                                text: resultRow.entry && resultRow.entry.name ? resultRow.entry.name : ""
+                                color: "#f5f7fb"
+                                font.family: "Adwaita Sans"
+                                font.pixelSize: 15
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                            }
+
+                            Text {
+                                width: parent.width
+                                visible: text.length > 0
+                                text: resultRow.entry && resultRow.entry.detail ? resultRow.entry.detail : ""
+                                color: resultRow.selected ? "#d5dff7" : "#a5b0c7"
+                                font.family: "Adwaita Sans"
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                            }
+                        }
+
+                        Rectangle {
+                            id: resultKeycap
+                            anchors.right: parent.right
+                            anchors.rightMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: resultRow.selected
+                            width: 28
+                            height: 22
+                            radius: 6
+                            color: "#1cffffff"
+                            border.width: 1
+                            border.color: "#33ffffff"
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "↵"
+                                color: "#dce5ff"
+                                font.family: "Adwaita Sans"
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                textFormat: Text.PlainText
+                            }
+                        }
+
+                        MouseArea {
+                            id: windowMatch
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                win.selectedIndex = resultRow.rowIndex
+                                win.launchResult(resultRow.entry)
+                            }
+                            onPositionChanged: {
+                                if (win.hasResults && containsMouse)
+                                    win.selectedIndex = resultRow.rowIndex
+                            }
+                        }
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: resultRow.entry && resultRow.entry.name ? resultRow.entry.name : qsTr("Uygulama")
+                        Accessible.description: resultRow.entry && resultRow.entry.detail ? resultRow.entry.detail : qsTr("Uygulamayı aç")
+                        Accessible.onPressAction: win.launchResult(resultRow.entry)
+                    }
                 }
             }
         }

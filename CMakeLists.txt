@@ -17,11 +17,7 @@ if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()
 
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  option(DOCKDOCK_PLASMA "Build the Plasma launcher plugin" ON)
-else()
-  option(DOCKDOCK_PLASMA "Build the Plasma launcher plugin" OFF)
-endif()
+option(DOCKDOCK_PLASMA "Build the legacy double-space Plasma launcher plugin" OFF)
 
 if(DOCKDOCK_PLASMA AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(ECM REQUIRED NO_MODULE)

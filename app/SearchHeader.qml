@@ -10,6 +10,7 @@ Item {
 
     signal dismissed()
     signal submitted()
+    signal moveRequested(int delta)
 
     function clearSearch() {
         if (input.text.length > 0)
@@ -88,6 +89,16 @@ Item {
         Accessible.role: Accessible.EditableText
         Accessible.name: qsTr("DockDock’ta ara")
         Accessible.description: qsTr("Arama girişi")
+
+        Keys.onUpPressed: function(event) {
+            root.moveRequested(-1)
+            event.accepted = true
+        }
+
+        Keys.onDownPressed: function(event) {
+            root.moveRequested(1)
+            event.accepted = true
+        }
 
         onAccepted: {
             if (input.preeditText.length === 0)

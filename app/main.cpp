@@ -3,13 +3,16 @@
 #include <QLockFile>
 #include <QStandardPaths>
 #include <QQmlApplicationEngine>
+#include <QQmlContext>
 #include <QDebug>
 #include <QTimer>
 #include <QUrl>
 #include <QWindow>
+#include <QRegion>
 #include <functional>
 #include <memory>
 #include <cmath>
+#include "AppSearch.h"
 #ifdef DOCKDOCK_LAYERSHELL
 #include <LayerShellQt/Window>
 #include <QScreen>
@@ -18,6 +21,10 @@
 #ifdef DOCKDOCK_KWIN_BLUR
 #include <KWindowEffects>
 #include <QRegion>
+#endif
+#ifdef DOCKDOCK_GLOBALACCEL
+#include <KGlobalAccel>
+#include <QAction>
 #endif
 #ifdef DOCKDOCK_DBUS
 #include <QDBusConnection>
@@ -43,6 +50,7 @@ public:
 public slots:
     void refresh() { if (fn) fn(); }
 };
+#endif
 
 static QRegion roundedRectRegion(int x, int y, int w, int h, int r) {
     if (w <= 0 || h <= 0) return QRegion();
@@ -61,7 +69,15 @@ static QRegion roundedRectRegion(int x, int y, int w, int h, int r) {
     }
     return region;
 }
-#endif
+
+class MaskSync : public QObject {
+    Q_OBJECT
+public:
+    explicit MaskSync(QObject* parent = nullptr) : QObject(parent) {}
+    std::function<void()> fn;
+public slots:
+    void refresh() { if (fn) fn(); }
+};
 
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv); app.setApplicationName("DockDock"); app.setQuitOnLastWindowClosed(false);
@@ -88,11 +104,35 @@ int main(int argc, char** argv) {
 #endif
         return 0;
     }
-    QQmlApplicationEngine engine; engine.load(QUrl("qrc:/Main.qml"));
+    AppSearch appSearch;
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("appSearch"), &appSearch);
+    engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty()) { qCritical() << "DockDock: QML load failed"; return 1; }
     QObject* root = engine.rootObjects().first();
     QWindow* win = qobject_cast<QWindow*>(root);
     std::function<void()> updateLayerMargins;
+
+    if (win) {
+        auto refreshMask = [win, root] {
+            constexpr int outerMargin = 20;
+            const int w = win->width() - 2 * outerMargin;
+            const int h = qRound(root->property("panelHeight").toReal());
+            const int r = root->property("panelRadius").toInt();
+            if (w <= 0 || h <= 0) {
+                win->setMask(QRegion());
+                return;
+            }
+            win->setMask(roundedRectRegion(outerMargin, outerMargin, w, h, r));
+        };
+        auto* maskSync = new MaskSync(win);
+        maskSync->fn = refreshMask;
+        QObject::connect(root, SIGNAL(panelHeightChanged()), maskSync, SLOT(refresh()));
+        QObject::connect(root, SIGNAL(panelRadiusChanged()), maskSync, SLOT(refresh()));
+        QObject::connect(win, &QWindow::widthChanged, maskSync, &MaskSync::refresh);
+        QObject::connect(win, &QWindow::visibleChanged, maskSync, &MaskSync::refresh);
+        maskSync->refresh();
+    }
 
 #ifdef DOCKDOCK_LAYERSHELL
     if (win && app.platformName().startsWith(QStringLiteral("wayland"))) {
@@ -114,7 +154,7 @@ int main(int argc, char** argv) {
                 }
                 const QRect avail = s->availableGeometry();
                 constexpr int outerMargin = 20;
-                constexpr int expandedHeight = 2 * outerMargin + 146;
+                const int expandedHeight = win->height();
                 const int top = qMin(qMax(0, qRound(avail.height() * 0.18) - outerMargin),
                                      qMax(0, avail.height() - expandedHeight));
                 ls->setMargins(QMargins(0, top, 0, 0));
@@ -174,6 +214,17 @@ int main(int argc, char** argv) {
         if (updateLayerMargins) updateLayerMargins();
         if (!QMetaObject::invokeMethod(root, "showBar")) qWarning() << "DockDock: showBar invoke failed";
     };
+#ifdef DOCKDOCK_GLOBALACCEL
+    auto* shortcutAction = new QAction(&app);
+    shortcutAction->setObjectName(QStringLiteral("Show"));
+    shortcutAction->setText(QStringLiteral("Show DockDock"));
+    shortcutAction->setProperty("componentName", QStringLiteral("dockdock"));
+    shortcutAction->setProperty("componentDisplayName", QStringLiteral("DockDock"));
+    QObject::connect(shortcutAction, &QAction::triggered, &app, [showBar] { showBar(); });
+    const QList<QKeySequence> shortcuts{QKeySequence(QStringLiteral("Alt+Space"))};
+    KGlobalAccel::self()->setDefaultShortcut(shortcutAction, shortcuts);
+    KGlobalAccel::self()->setShortcut(shortcutAction, shortcuts);
+#endif
 #ifdef DOCKDOCK_DBUS
     Bridge bridge; bridge.show = showBar;
     auto bus = QDBusConnection::sessionBus();
