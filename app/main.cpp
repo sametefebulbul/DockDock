@@ -16,6 +16,7 @@
 #include "AppIconProvider.h"
 #include "Calculator.h"
 #include "CurrencyService.h"
+#include "WeatherService.h"
 #ifdef DOCKDOCK_LAYERSHELL
 #include <LayerShellQt/Window>
 #include <QScreen>
@@ -110,10 +111,12 @@ int main(int argc, char** argv) {
     AppSearch appSearch;
     Calculator calculator;
     CurrencyService currency;
+    WeatherService weather;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("appSearchBackend"), &appSearch);
     engine.rootContext()->setContextProperty(QStringLiteral("calculatorBackend"), &calculator);
     engine.rootContext()->setContextProperty(QStringLiteral("currencyBackend"), &currency);
+    engine.rootContext()->setContextProperty(QStringLiteral("weatherBackend"), &weather);
     engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider());
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty()) { qCritical() << "DockDock: QML load failed"; return 1; }

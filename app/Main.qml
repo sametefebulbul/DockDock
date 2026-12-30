@@ -12,12 +12,13 @@ Window {
 
     readonly property int outerMargin: 20
     readonly property int maxBarWidth: 714
-    readonly property int windowHeight: 410
-    readonly property int maxPanelHeight: 370
+    readonly property int windowHeight: 470
+    readonly property int maxPanelHeight: 430
     readonly property int collapsedPanelHeight: 72
     readonly property int expandedPanelHeight: 146
     readonly property int calculatorPanelHeight: 158
     readonly property int currencyPanelHeight: 366
+    readonly property int weatherPanelHeight: 426
     readonly property int resultsTopPadding: 10
     readonly property int resultItemHeight: 46
     readonly property int resultSpacing: 2
@@ -57,12 +58,19 @@ Window {
         && currencyService !== null && currencyService.active === true
     // qmllint enable unqualified
 
+    // weatherBackend is injected as a QML context property from C++.
+    // qmllint disable unqualified
+    property var weatherService: typeof weatherBackend !== "undefined" ? weatherBackend : null
+    readonly property bool weatherActive: field.text.length > 0
+        && weatherService !== null && weatherService.active === true
+    // qmllint enable unqualified
+
     // Top matches for the current query, or an empty list when appSearchBackend is unavailable.
     // appSearchBackend is injected as a QML context property from C++.
     // qmllint disable unqualified
     readonly property var results: {
         var query = field.text.trim()
-        if (query.length === 0 || calcActive || currencyActive)
+        if (query.length === 0 || calcActive || currencyActive || weatherActive)
             return []
         if (typeof appSearchBackend === "undefined" || appSearchBackend === null || typeof appSearchBackend.search !== "function")
             return []
@@ -76,15 +84,17 @@ Window {
     }
     // qmllint enable unqualified
     readonly property bool hasResults: results.length > 0
-    readonly property int resultsPanelHeight: Math.min(maxPanelHeight,
+    readonly property int resultsPanelHeight: Math.min(370,
         collapsedPanelHeight + resultsTopPadding + resultRowHeight * results.length)
     readonly property int targetPanelHeight: calcActive
         ? calculatorPanelHeight
         : (currencyActive
             ? currencyPanelHeight
-            : (hasResults
-                ? resultsPanelHeight
-                : (expanded ? expandedPanelHeight : collapsedPanelHeight)))
+            : (weatherActive
+                ? weatherPanelHeight
+                : (hasResults
+                    ? resultsPanelHeight
+                    : (expanded ? expandedPanelHeight : collapsedPanelHeight))))
 
     onResultsChanged: {
         selectedIndex = 0
@@ -137,6 +147,9 @@ Window {
         if (typeof currencyBackend !== "undefined" && currencyBackend !== null
                 && typeof currencyBackend.setQuery === "function")
             currencyBackend.setQuery(header.field.text)
+        if (typeof weatherBackend !== "undefined" && weatherBackend !== null
+                && typeof weatherBackend.setQuery === "function")
+            weatherBackend.setQuery(header.field.text)
         // qmllint enable unqualified
     }
 
@@ -179,6 +192,10 @@ Window {
             currencyPane.copyResult()
             return
         }
+        if (weatherActive) {
+            weatherPane.copySummary()
+            return
+        }
         if (!hasResults) {
             actions.copyQuery()
             return
@@ -213,6 +230,8 @@ Window {
         enabled: win.visible
         onActivated: {
             if (win.currencyActive && currencyPane.closePicker())
+                return
+            if (win.weatherActive && weatherPane.closeOverlay())
                 return
             win.closeBar()
         }
@@ -305,7 +324,7 @@ Window {
                 width: parent.width
                 height: 72
                 z: 1
-                locked: currencyPane.pickerOpen
+                locked: currencyPane.pickerOpen || weatherPane.overlayOpen
                 onDismissed: win.closeBar()
                 onSubmitted: win.activateSelection()
                 onMoveRequested: function(delta) { win.moveSelection(delta) }
@@ -317,7 +336,7 @@ Window {
                 width: parent.width
                 height: win.calcActive ? win.calculatorPanelHeight - 72 : 74
                 z: 1
-                readonly property bool activeView: win.expanded && !win.hasResults && !win.currencyActive
+                readonly property bool activeView: win.expanded && !win.hasResults && !win.currencyActive && !win.weatherActive
                 query: header.field.text
                 calculatorActive: win.calcActive
                 calculatorResult: win.calcResult
@@ -369,6 +388,37 @@ Window {
                     NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
                 }
                 onPickerClosed: header.field.forceActiveFocus()
+            }
+
+            WeatherPane {
+                id: weatherPane
+                objectName: "weatherPane"
+                y: 72
+                width: parent.width
+                height: win.weatherPanelHeight - 72
+                z: 2
+                service: win.weatherService
+                enabled: win.weatherActive
+                visible: opacity > 0.005
+                opacity: win.weatherActive ? 1 : 0
+                scale: win.weatherActive ? 1 : 0.985
+                transformOrigin: Item.Top
+                transform: Translate {
+                    y: win.weatherActive ? 0 : 10
+                    Behavior on y {
+                        NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+                    }
+                }
+                Behavior on opacity {
+                    NumberAnimation { duration: 155; easing.type: Easing.OutCubic }
+                }
+                Behavior on scale {
+                    NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+                }
+                onOverlayOpenChanged: {
+                    if (!overlayOpen && win.visible && !win.closing)
+                        header.field.forceActiveFocus()
+                }
             }
 
             Item {
