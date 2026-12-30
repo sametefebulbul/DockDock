@@ -7,6 +7,7 @@ Item {
     implicitHeight: 72
 
     property alias field: input
+    property bool locked: false
 
     signal dismissed()
     signal submitted()
@@ -79,6 +80,7 @@ Item {
         clip: true
         autoScroll: true
         selectByMouse: true
+        readOnly: root.locked
 
         cursorDelegate: Rectangle {
             width: 2

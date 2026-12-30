@@ -17,6 +17,7 @@ Window {
     readonly property int collapsedPanelHeight: 72
     readonly property int expandedPanelHeight: 146
     readonly property int calculatorPanelHeight: 158
+    readonly property int currencyPanelHeight: 366
     readonly property int resultsTopPadding: 10
     readonly property int resultItemHeight: 46
     readonly property int resultSpacing: 2
@@ -49,12 +50,19 @@ Window {
     readonly property string calcResult: calcActive && calculation.result ? String(calculation.result) : ""
     readonly property string calcError: calcActive && calculation.error ? String(calculation.error) : ""
 
+    // currencyBackend is injected as a QML context property from C++.
+    // qmllint disable unqualified
+    property var currencyService: typeof currencyBackend !== "undefined" ? currencyBackend : null
+    readonly property bool currencyActive: field.text.length > 0
+        && currencyService !== null && currencyService.active === true
+    // qmllint enable unqualified
+
     // Top matches for the current query, or an empty list when appSearchBackend is unavailable.
     // appSearchBackend is injected as a QML context property from C++.
     // qmllint disable unqualified
     readonly property var results: {
         var query = field.text.trim()
-        if (query.length === 0 || calcActive)
+        if (query.length === 0 || calcActive || currencyActive)
             return []
         if (typeof appSearchBackend === "undefined" || appSearchBackend === null || typeof appSearchBackend.search !== "function")
             return []
@@ -72,9 +80,11 @@ Window {
         collapsedPanelHeight + resultsTopPadding + resultRowHeight * results.length)
     readonly property int targetPanelHeight: calcActive
         ? calculatorPanelHeight
-        : (hasResults
-            ? resultsPanelHeight
-            : (expanded ? expandedPanelHeight : collapsedPanelHeight))
+        : (currencyActive
+            ? currencyPanelHeight
+            : (hasResults
+                ? resultsPanelHeight
+                : (expanded ? expandedPanelHeight : collapsedPanelHeight)))
 
     onResultsChanged: {
         selectedIndex = 0
@@ -122,6 +132,14 @@ Window {
         openAnim.restart()
     }
 
+    function syncCurrencyQuery() {
+        // qmllint disable unqualified
+        if (typeof currencyBackend !== "undefined" && currencyBackend !== null
+                && typeof currencyBackend.setQuery === "function")
+            currencyBackend.setQuery(header.field.text)
+        // qmllint enable unqualified
+    }
+
     function closeBar() {
         openAnim.stop()
         if (!visible) {
@@ -157,6 +175,10 @@ Window {
             actions.activate()
             return
         }
+        if (currencyActive) {
+            currencyPane.copyResult()
+            return
+        }
         if (!hasResults) {
             actions.copyQuery()
             return
@@ -177,10 +199,23 @@ Window {
         // qmllint enable unqualified
     }
 
+    Connections {
+        target: win.field
+        function onTextChanged() {
+            win.syncCurrencyQuery()
+        }
+    }
+
+    Component.onCompleted: win.syncCurrencyQuery()
+
     Shortcut {
         sequence: "Escape"
         enabled: win.visible
-        onActivated: win.closeBar()
+        onActivated: {
+            if (win.currencyActive && currencyPane.closePicker())
+                return
+            win.closeBar()
+        }
     }
 
     ParallelAnimation {
@@ -270,6 +305,7 @@ Window {
                 width: parent.width
                 height: 72
                 z: 1
+                locked: currencyPane.pickerOpen
                 onDismissed: win.closeBar()
                 onSubmitted: win.activateSelection()
                 onMoveRequested: function(delta) { win.moveSelection(delta) }
@@ -285,9 +321,9 @@ Window {
                 calculatorActive: win.calcActive
                 calculatorResult: win.calcResult
                 calculatorError: win.calcError
-                enabled: win.expanded && !win.hasResults
-                visible: !win.hasResults
-                opacity: win.expanded && !win.hasResults ? 1 : 0
+                enabled: win.expanded && !win.hasResults && !win.currencyActive
+                visible: !win.hasResults && !win.currencyActive
+                opacity: win.expanded && !win.hasResults && !win.currencyActive ? 1 : 0
                 Behavior on opacity {
                     NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                 }
@@ -298,6 +334,22 @@ Window {
                     header.field.cursorPosition = header.field.length
                     header.field.forceActiveFocus()
                 }
+            }
+
+            CurrencyPane {
+                id: currencyPane
+                y: 72
+                width: parent.width
+                height: win.currencyPanelHeight - 72
+                z: 2
+                service: win.currencyService
+                visible: win.currencyActive
+                enabled: win.currencyActive
+                opacity: win.currencyActive ? 1 : 0
+                Behavior on opacity {
+                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                }
+                onPickerClosed: header.field.forceActiveFocus()
             }
 
             Item {

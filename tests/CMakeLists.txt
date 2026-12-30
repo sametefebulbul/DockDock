@@ -1,6 +1,11 @@
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Test Gui Quick)
+find_package(Qt6 REQUIRED COMPONENTS Test Gui Quick Network)
+
+add_executable(test_currency test_currency.cpp)
+target_include_directories(test_currency PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../app")
+target_compile_features(test_currency PRIVATE cxx_std_20)
+target_link_libraries(test_currency PRIVATE Qt6::Test Qt6::Gui dockdock_currency)
 
 add_executable(test_calculator test_calculator.cpp ../app/Calculator.h)
 target_include_directories(test_calculator PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../app")
@@ -19,6 +24,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET dockdock_search)
 endif()
 
 enable_testing()
+add_test(NAME test_currency COMMAND test_currency)
 add_test(NAME test_calculator COMMAND test_calculator)
 add_test(NAME test_trigger COMMAND test_trigger)
 if(TARGET test_search)
