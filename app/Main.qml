@@ -15,6 +15,7 @@ Window {
     readonly property int maxPanelHeight: 370
     readonly property int collapsedPanelHeight: 72
     readonly property int expandedPanelHeight: 146
+    readonly property int calculatorPanelHeight: 158
     readonly property int resultsTopPadding: 10
     readonly property int resultItemHeight: 46
     readonly property int resultSpacing: 2
@@ -29,10 +30,25 @@ Window {
     property int selectedIndex: 0
     readonly property int maxResultCount: 6
 
+    readonly property var calculation: {
+        var query = field.text.trim()
+        if (query.length === 0)
+            return ({ active: false, result: "", error: "" })
+        if (typeof calculator === "undefined" || calculator === null || typeof calculator.evaluate !== "function")
+            return ({ active: false, result: "", error: "" })
+        var value = calculator.evaluate(query)
+        if (!value)
+            return ({ active: false, result: "", error: "" })
+        return value
+    }
+    readonly property bool calcActive: calculation && calculation.active === true
+    readonly property string calcResult: calcActive && calculation.result ? String(calculation.result) : ""
+    readonly property string calcError: calcActive && calculation.error ? String(calculation.error) : ""
+
     // Top matches for the current query, or an empty list when appSearch is unavailable.
     readonly property var results: {
         var query = field.text.trim()
-        if (query.length === 0)
+        if (query.length === 0 || calcActive)
             return []
         if (typeof appSearch === "undefined" || appSearch === null || typeof appSearch.search !== "function")
             return []
@@ -47,9 +63,11 @@ Window {
     readonly property bool hasResults: results.length > 0
     readonly property int resultsPanelHeight: Math.min(maxPanelHeight,
         collapsedPanelHeight + resultsTopPadding + resultRowHeight * results.length)
-    readonly property int targetPanelHeight: hasResults
-        ? resultsPanelHeight
-        : (expanded ? expandedPanelHeight : collapsedPanelHeight)
+    readonly property int targetPanelHeight: calcActive
+        ? calculatorPanelHeight
+        : (hasResults
+            ? resultsPanelHeight
+            : (expanded ? expandedPanelHeight : collapsedPanelHeight))
 
     onResultsChanged: {
         selectedIndex = 0
@@ -128,6 +146,10 @@ Window {
     }
 
     function activateSelection() {
+        if (calcActive) {
+            actions.activate()
+            return
+        }
         if (!hasResults) {
             actions.copyQuery()
             return
@@ -248,9 +270,12 @@ Window {
                 id: actions
                 y: 72
                 width: parent.width
-                height: 74
+                height: win.calcActive ? win.calculatorPanelHeight - 72 : 74
                 z: 1
                 query: header.field.text
+                calculatorActive: win.calcActive
+                calculatorResult: win.calcResult
+                calculatorError: win.calcError
                 enabled: win.expanded && !win.hasResults
                 visible: !win.hasResults
                 opacity: win.expanded && !win.hasResults ? 1 : 0
