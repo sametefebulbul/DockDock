@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QRegularExpression>
@@ -8,6 +9,9 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+
+#include <filesystem>
+#include <system_error>
 
 // Platform independent rules for turning Windows Start Menu shortcuts into
 // launcher entries. This header intentionally avoids Win32 APIs so it can be
@@ -161,6 +165,21 @@ public:
         return false;
     }
 
+    static bool isExistingRegularFile(const QString &path)
+    {
+        std::error_code ec;
+#ifdef Q_OS_WIN
+        const std::filesystem::path fsPath(
+            QDir::toNativeSeparators(path).toStdWString());
+#else
+        const QByteArray encoded = QFile::encodeName(path);
+        const std::filesystem::path fsPath(encoded.constData());
+#endif
+        const std::filesystem::file_status status =
+            std::filesystem::symlink_status(fsPath, ec);
+        return !ec && std::filesystem::is_regular_file(status);
+    }
+
     static bool isAllowedLinkPath(const QString &path, const QStringList &roots)
     {
         const QString trimmed = path.trimmed();
@@ -170,14 +189,23 @@ public:
             return false;
         }
 
-        const QFileInfo info(QDir::cleanPath(trimmed));
-        if (!info.exists() || !info.isFile()) {
+        const QString cleaned = QDir::cleanPath(trimmed);
+        if (!isExistingRegularFile(cleaned)) {
             return false;
         }
 
-        const QString normalizedPath = info.canonicalFilePath().isEmpty()
-            ? QDir::cleanPath(info.absoluteFilePath())
-            : QDir::cleanPath(info.canonicalFilePath());
+        const QFileInfo info(cleaned);
+        // Resolve only the parent directory so Windows .lnk shortcuts are not
+        // dereferenced to their external target executables.
+        const QFileInfo parentInfo(info.absolutePath());
+        const QString normalizedParent = parentInfo.canonicalFilePath().isEmpty()
+            ? QDir::cleanPath(parentInfo.absoluteFilePath())
+            : QDir::cleanPath(parentInfo.canonicalFilePath());
+        if (normalizedParent.isEmpty()) {
+            return false;
+        }
+        const QString normalizedPath =
+            QDir::cleanPath(normalizedParent + QLatin1Char('/') + info.fileName());
         const Qt::CaseSensitivity cs = pathCaseSensitivity();
 
         for (const QString &root : roots) {

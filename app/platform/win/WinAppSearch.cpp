@@ -39,15 +39,18 @@ void scanDirectory(const QString &directory, int depth,
         return;
     }
     const QFileInfoList entries = dir.entryInfoList(
-        QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
+        QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot,
         QDir::Name);
     for (const QFileInfo &info : entries) {
         if (info.isDir()) {
+            if (info.isSymbolicLink() || info.isJunction()) {
+                continue;
+            }
             scanDirectory(info.absoluteFilePath(), depth + 1, out);
             continue;
         }
-        if (!info.isFile()
-            || !info.fileName().endsWith(QStringLiteral(".lnk"), Qt::CaseInsensitive)) {
+        if (!info.fileName().endsWith(QStringLiteral(".lnk"), Qt::CaseInsensitive)
+            || !WinShortcutRules::isExistingRegularFile(info.absoluteFilePath())) {
             continue;
         }
         WinShortcutEntry entry;
@@ -132,10 +135,11 @@ QImage WinAppSearch::icon(const QString &lnkPath)
     if (lnkPath.isEmpty()) {
         return {};
     }
-    const QFileInfo info(lnkPath);
-    if (!info.exists() || !info.isFile()) {
+    const QString cleaned = QDir::cleanPath(lnkPath);
+    if (!WinShortcutRules::isExistingRegularFile(cleaned)) {
         return {};
     }
+    const QFileInfo info(cleaned);
 
     SHFILEINFOW fileInfo = {};
     const QString native = QDir::toNativeSeparators(info.absoluteFilePath());
@@ -160,13 +164,15 @@ bool WinAppSearch::launch(const QString &lnkPath)
     if (!isAllowedLaunchPath(lnkPath)) {
         return false;
     }
-    const QFileInfo info(QDir::cleanPath(lnkPath));
-    if (!info.exists() || !info.isFile()) {
+    const QString cleaned = QDir::cleanPath(lnkPath);
+    if (!WinShortcutRules::isExistingRegularFile(cleaned)) {
         return false;
     }
-    const QString resolved = info.canonicalFilePath().isEmpty()
+    const QFileInfo info(cleaned);
+    const QString parentCanonical = QFileInfo(info.absolutePath()).canonicalFilePath();
+    const QString resolved = parentCanonical.isEmpty()
         ? info.absoluteFilePath()
-        : info.canonicalFilePath();
+        : QDir(parentCanonical).filePath(info.fileName());
     const QString native = QDir::toNativeSeparators(resolved);
     const QString workingDir = QDir::toNativeSeparators(QFileInfo(resolved).absolutePath());
     const HINSTANCE result = ShellExecuteW(

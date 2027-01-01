@@ -59,6 +59,7 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          QT_ASSUME_STDERR_HAS_CONSOLE: "1"
         run: ctest --test-dir build --output-on-failure
 
       - name: Stage, deploy and package

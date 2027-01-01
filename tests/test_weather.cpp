@@ -504,11 +504,13 @@ void TestWeather::firstRunDeclineAndManualSelection()
     QCOMPARE(service.locationMode(), QStringLiteral("manual"));
     QCOMPARE(manualSpy.count(), 1);
 
-    QFile configFile(QDir(configDir.path()).filePath(QStringLiteral("weather-location.json")));
-    QVERIFY(configFile.open(QIODevice::ReadOnly));
-    QCOMPARE(QJsonDocument::fromJson(configFile.readAll()).object()
-                 .value(QStringLiteral("mode")).toString(),
-             QStringLiteral("manual"));
+    {
+        QFile configFile(QDir(configDir.path()).filePath(QStringLiteral("weather-location.json")));
+        QVERIFY(configFile.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(configFile.readAll()).object()
+                     .value(QStringLiteral("mode")).toString(),
+                 QStringLiteral("manual"));
+    }
 
     service.setManualLocation(QStringLiteral("İstanbul"), QStringLiteral("İstanbul"),
                               QStringLiteral("Türkiye"), 41.01384, 28.94966);

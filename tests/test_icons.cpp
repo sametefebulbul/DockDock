@@ -1292,12 +1292,12 @@ int main(int argc, char **argv)
         home + QStringLiteral("/Applications"),
         home + QStringLiteral("/.local/bin"),
         dataHome + QStringLiteral("/applications"),
-        configHome,
+        configHome + QStringLiteral("/menus"),
         cacheHome,
         stateHome,
         runtimeDir,
         systemData + QStringLiteral("/applications"),
-        systemConfig,
+        systemConfig + QStringLiteral("/menus"),
     };
     for (const QString &directory : directories) {
         if (!QDir().mkpath(directory)) {
@@ -1305,6 +1305,21 @@ int main(int argc, char **argv)
         }
     }
 
+    const QByteArray minimalApplicationsMenu =
+        "<!DOCTYPE Menu PUBLIC \"-//freedesktop//DTD Menu 1.0//EN\"\n"
+        "  \"http://www.freedesktop.org/standards/menu-spec/menu-1.0.dtd\">\n"
+        "<Menu>\n"
+        "  <Name>Applications</Name>\n"
+        "  <DefaultAppDirs/>\n"
+        "  <DefaultDirectoryDirs/>\n"
+        "  <Include><All/></Include>\n"
+        "</Menu>\n";
+    if (!writeFile(systemConfig + QStringLiteral("/menus/applications.menu"),
+                   minimalApplicationsMenu)) {
+        return 1;
+    }
+
+    qunsetenv("XDG_MENU_PREFIX");
     qputenv("HOME", QFile::encodeName(home));
     qputenv("XDG_DATA_HOME", QFile::encodeName(dataHome));
     qputenv("XDG_CONFIG_HOME", QFile::encodeName(configHome));
