@@ -65,6 +65,7 @@ private slots:
     void resultsAreCappedAtSix();
     void launchRunsFixtureScript();
     void indexCacheRefreshesForRuntimeAppImages();
+    void unrelatedQueriesDoNotFuzzyMatchLocalApps();
 
 private:
     QString m_home;
@@ -240,6 +241,26 @@ void TestSearch::indexCacheRefreshesForRuntimeAppImages()
                              QStringLiteral("Runtime Cache Probe")),
         2000);
     QVERIFY(containsNamedResult(search.search(QStringLiteral("Cool App")),
+                                QStringLiteral("My Cool App With Spaces")));
+}
+
+void TestSearch::unrelatedQueriesDoNotFuzzyMatchLocalApps()
+{
+    AppSearch search;
+
+    // Scattered subsequences and parent directory names must not hijack web queries.
+    QVERIFY(search.search(QStringLiteral("mcws")).isEmpty());
+    QVERIFY(search.search(QStringLiteral("mols")).isEmpty());
+    QVERIFY(search.search(QStringLiteral("applications")).isEmpty());
+    QVERIFY(search.search(QStringLiteral("home")).isEmpty());
+    QVERIFY(search.search(QStringLiteral("youtube")).isEmpty());
+    QVERIFY(search.search(QStringLiteral("yemek tarifi")).isEmpty());
+    QVERIFY(search.search(QStringLiteral("Cool App tutorial")).isEmpty());
+
+    // Genuine 3+ letter acronym and word-prefix matches still work.
+    QVERIFY(containsNamedResult(search.search(QStringLiteral("mca")),
+                                QStringLiteral("My Cool App With Spaces")));
+    QVERIFY(containsNamedResult(search.search(QStringLiteral("Spaces")),
                                 QStringLiteral("My Cool App With Spaces")));
 }
 

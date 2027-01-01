@@ -24,6 +24,7 @@
 #include <QPainter>
 #include <QPair>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStringList>
 #include <QDateTime>
@@ -71,38 +72,97 @@ QString normalized(const QString &text)
     return text.normalized(QString::NormalizationForm_C).toCaseFolded().simplified();
 }
 
-bool isSubsequence(const QString &needle, const QString &haystack)
+QStringList splitWords(const QString &text)
 {
-    if (needle.isEmpty()) {
-        return true;
+    if (text.isEmpty()) {
+        return {};
     }
-    int pos = 0;
-    for (const QChar ch : haystack) {
-        if (pos < needle.size() && ch == needle.at(pos)) {
-            ++pos;
-            if (pos == needle.size()) {
-                return true;
-            }
+    static const QRegularExpression separator(QStringLiteral("[^\\p{L}\\p{N}]+"));
+    return text.split(separator, Qt::SkipEmptyParts);
+}
+
+QString desktopStem(const QString &storageOrEntry)
+{
+    QString value = storageOrEntry.trimmed();
+    if (value.endsWith(QStringLiteral(".desktop"), Qt::CaseInsensitive)) {
+        value.chop(8);
+    }
+    const int lastDot = value.lastIndexOf(QLatin1Char('.'));
+    if (lastDot >= 0 && lastDot + 1 < value.size()) {
+        value = value.mid(lastDot + 1);
+    }
+    return normalized(value);
+}
+
+bool matchesWordPrefix(const QStringList &words, const QString &token)
+{
+    for (const QString &word : words) {
+        if (word.startsWith(token)) {
+            return true;
         }
     }
     return false;
 }
 
-int fieldScore(const QString &text, const QString &token, int weight)
+bool matchesAcronym(const QStringList &words, const QString &token)
 {
-    if (text.isEmpty() || token.isEmpty()) {
+    if (token.size() < 3 || words.size() < token.size()) {
+        return false;
+    }
+    const int lastStart = words.size() - token.size();
+    for (int start = 0; start <= lastStart; ++start) {
+        bool allMatch = true;
+        for (int i = 0; i < token.size(); ++i) {
+            const QString &word = words.at(start + i);
+            if (word.isEmpty() || word.at(0) != token.at(i)) {
+                allMatch = false;
+                break;
+            }
+        }
+        if (allMatch) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int nameFieldScore(const QString &name, const QStringList &words,
+                   const QString &token, int weight)
+{
+    if (name.isEmpty() || token.isEmpty()) {
+        return 0;
+    }
+    if (name == token) {
+        return weight * 4;
+    }
+    if (name.startsWith(token)) {
+        return weight * 3;
+    }
+    if (matchesWordPrefix(words, token)) {
+        return (weight * 5) / 2;
+    }
+    if (token.size() >= 3 && name.contains(token)) {
+        return weight * 2;
+    }
+    if (matchesAcronym(words, token)) {
+        return weight;
+    }
+    return 0;
+}
+
+int wordFieldScore(const QString &text, const QStringList &words,
+                   const QString &token, int weight)
+{
+    if (text.isEmpty() || token.size() < 3) {
         return 0;
     }
     if (text == token) {
-        return weight * 4;
-    }
-    if (text.startsWith(token)) {
         return weight * 3;
     }
-    if (text.contains(token)) {
+    if (text.startsWith(token)) {
         return weight * 2;
     }
-    if (token.size() >= 3 && isSubsequence(token, text)) {
+    if (matchesWordPrefix(words, token)) {
         return weight;
     }
     return 0;
@@ -817,9 +877,13 @@ void AppSearch::rebuildIndex()
         entry.iconName = service->icon().trimmed();
         entry.kind = 0;
         entry.normalizedName = normalized(entry.name);
-        entry.normalizedDetail = normalized(entry.detail);
-        entry.normalizedTarget = normalized(entry.targetValue);
-        entry.normalizedComment = normalized(comment);
+        entry.normalizedNameWords = splitWords(entry.normalizedName);
+        entry.normalizedGenericName = normalized(genericName);
+        entry.normalizedGenericWords = splitWords(entry.normalizedGenericName);
+        const QString stemSource = service->desktopEntryName().trimmed().isEmpty()
+            ? storageId
+            : service->desktopEntryName().trimmed();
+        entry.normalizedTargetStem = desktopStem(stemSource);
         const QStringList keywords = service->keywords();
         for (const QString &keyword : keywords) {
             const QString normalizedKeyword = normalized(keyword);
@@ -846,8 +910,11 @@ void AppSearch::rebuildIndex()
         entry.iconName = candidate.iconName;
         entry.kind = candidate.kind;
         entry.normalizedName = normalized(entry.name);
-        entry.normalizedDetail = normalized(entry.detail);
-        entry.normalizedTarget = normalized(entry.targetValue);
+        entry.normalizedNameWords = splitWords(entry.normalizedName);
+        if (candidate.kind == 1) {
+            entry.normalizedGenericName = QStringLiteral("appimage");
+            entry.normalizedGenericWords = {QStringLiteral("appimage")};
+        }
         m_index.append(entry);
     }
 
@@ -931,17 +998,20 @@ QVariantList AppSearch::search(const QString &query)
         bool matched = true;
         for (const QString &token : tokens) {
             int best = 0;
-            best = qMax(best, fieldScore(entry.normalizedName, token, 100));
-            if (!entry.normalizedDetail.isEmpty()) {
-                best = qMax(best, fieldScore(entry.normalizedDetail, token, 55));
+            best = qMax(best, nameFieldScore(entry.normalizedName, entry.normalizedNameWords, token, 100));
+            if (!entry.normalizedGenericName.isEmpty()) {
+                best = qMax(best, wordFieldScore(entry.normalizedGenericName, entry.normalizedGenericWords, token, 55));
             }
-            for (const QString &keyword : entry.normalizedKeywords) {
-                best = qMax(best, fieldScore(keyword, token, 45));
+            if (token.size() >= 3) {
+                for (const QString &keyword : entry.normalizedKeywords) {
+                    best = qMax(best, wordFieldScore(keyword, splitWords(keyword), token, 45));
+                }
+                if (!entry.normalizedTargetStem.isEmpty()) {
+                    best = qMax(best, wordFieldScore(entry.normalizedTargetStem,
+                                                     splitWords(entry.normalizedTargetStem),
+                                                     token, 25));
+                }
             }
-            if (!entry.normalizedComment.isEmpty()) {
-                best = qMax(best, fieldScore(entry.normalizedComment, token, 30));
-            }
-            best = qMax(best, fieldScore(entry.normalizedTarget, token, 20));
             if (best == 0) {
                 matched = false;
                 break;

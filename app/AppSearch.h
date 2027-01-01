@@ -42,10 +42,11 @@ private:
         int kind = 0; // 0 = desktop service, 1 = AppImage
 
         QString normalizedName;
-        QString normalizedDetail;
-        QString normalizedTarget;
+        QStringList normalizedNameWords;
+        QString normalizedGenericName;
+        QStringList normalizedGenericWords;
+        QString normalizedTargetStem;
         QStringList normalizedKeywords;
-        QString normalizedComment;
     };
 
     struct IconCacheEntry {
