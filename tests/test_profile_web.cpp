@@ -9,6 +9,7 @@
 #include <QList>
 #include <QSignalSpy>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QUrlQuery>
@@ -43,6 +44,9 @@ private slots:
     void corruptConfigFallsBackSafely();
     void buildSearchUrlEncodesTurkishAndSpecialChars();
     void openSearchUsesInjectedOpenerAndRejectsEmpty();
+    void petAndEffectsDefaultsAndPersistence();
+    void legacyProfileJsonDefaultsPetSettings();
+    void petCommandParsingAndFalsePositives();
 };
 
 void TestProfileWeb::firstRunDefaultsRequireOnboarding()
@@ -248,6 +252,177 @@ void TestProfileWeb::openSearchUsesInjectedOpenerAndRejectsEmpty()
     QCOMPARE(opened.last(),
              WebSearchService::buildSearchUrl(
                  QStringLiteral("c++ & qt #1 100% çözüm")));
+}
+
+void TestProfileWeb::petAndEffectsDefaultsAndPersistence()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+
+    UserProfileService service;
+    service.setConfigDirectory(configDir.path());
+    QCOMPARE(service.petEnabled(), true);
+    QCOMPARE(service.petKind(), QStringLiteral("cat"));
+    QCOMPARE(service.effectsEnabled(), true);
+
+    QVERIFY(service.setPetKind(QStringLiteral("fox")));
+    QVERIFY(service.setPetEnabled(false));
+    QVERIFY(service.setEffectsEnabled(false));
+
+    QCOMPARE(service.petKind(), QStringLiteral("fox"));
+    QCOMPARE(service.petEnabled(), false);
+    QCOMPARE(service.effectsEnabled(), false);
+
+    QVERIFY(!service.setPetKind(QStringLiteral("dragon")));
+    QCOMPARE(service.petKind(), QStringLiteral("fox"));
+
+    {
+        const QString profilePath =
+            QDir(configDir.path()).filePath(QStringLiteral("profile.json"));
+        QFile profileFile(profilePath);
+        QVERIFY(profileFile.open(QIODevice::ReadOnly));
+        const QByteArray payload = profileFile.readAll();
+        profileFile.close();
+
+        QJsonParseError parseError;
+        const QJsonDocument doc =
+            QJsonDocument::fromJson(payload, &parseError);
+        QCOMPARE(parseError.error, QJsonParseError::NoError);
+        QVERIFY(doc.isObject());
+        const QJsonObject obj = doc.object();
+        QCOMPARE(obj.value(QStringLiteral("petEnabled")).toBool(), false);
+        QCOMPARE(obj.value(QStringLiteral("petKind")).toString(),
+                 QStringLiteral("fox"));
+        QCOMPARE(obj.value(QStringLiteral("effectsEnabled")).toBool(), false);
+        QVERIFY(obj.contains(QStringLiteral("updatedAt")));
+    }
+
+    UserProfileService reloaded;
+    reloaded.setConfigDirectory(configDir.path());
+    QCOMPARE(reloaded.petEnabled(), false);
+    QCOMPARE(reloaded.petKind(), QStringLiteral("fox"));
+    QCOMPARE(reloaded.effectsEnabled(), false);
+}
+
+void TestProfileWeb::legacyProfileJsonDefaultsPetSettings()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    const QString profilePath =
+        QDir(configDir.path()).filePath(QStringLiteral("profile.json"));
+    writeTextFile(profilePath,
+                  QByteArrayLiteral(
+                      "{\"name\":\"Deniz\",\"onboardingCompleted\":true}"));
+
+    UserProfileService service;
+    service.setConfigDirectory(configDir.path());
+    QCOMPARE(service.displayName(), QStringLiteral("Deniz"));
+    QCOMPARE(service.onboardingCompleted(), true);
+    QCOMPARE(service.petEnabled(), true);
+    QCOMPARE(service.petKind(), QStringLiteral("cat"));
+    QCOMPARE(service.effectsEnabled(), true);
+}
+
+void TestProfileWeb::petCommandParsingAndFalsePositives()
+{
+    {
+        const QVariantMap result =
+            UserProfileService::parsePetCommand(QStringLiteral("pet"));
+        QCOMPARE(result.value(QStringLiteral("active")).toBool(), true);
+        QCOMPARE(result.value(QStringLiteral("action")).toString(),
+                 QStringLiteral("open"));
+        QCOMPARE(result.value(QStringLiteral("petKind")).toString(),
+                 QString());
+    }
+    {
+        const QVariantMap result =
+            UserProfileService::parsePetCommand(QStringLiteral("yoldaş"));
+        QCOMPARE(result.value(QStringLiteral("active")).toBool(), true);
+        QCOMPARE(result.value(QStringLiteral("action")).toString(),
+                 QStringLiteral("open"));
+        QCOMPARE(result.value(QStringLiteral("petKind")).toString(),
+                 QString());
+    }
+    {
+        const QVariantMap result =
+            UserProfileService::parsePetCommand(QStringLiteral("pet tilki"));
+        QCOMPARE(result.value(QStringLiteral("active")).toBool(), true);
+        QCOMPARE(result.value(QStringLiteral("action")).toString(),
+                 QStringLiteral("select"));
+        QCOMPARE(result.value(QStringLiteral("petKind")).toString(),
+                 QStringLiteral("fox"));
+    }
+    {
+        const QVariantMap result = UserProfileService::parsePetCommand(
+            QStringLiteral("yoldaş kurbağa"));
+        QCOMPARE(result.value(QStringLiteral("active")).toBool(), true);
+        QCOMPARE(result.value(QStringLiteral("action")).toString(),
+                 QStringLiteral("select"));
+        QCOMPARE(result.value(QStringLiteral("petKind")).toString(),
+                 QStringLiteral("frog"));
+    }
+    {
+        const QVariantMap result =
+            UserProfileService::parsePetCommand(QStringLiteral("pet kedi"));
+        QCOMPARE(result.value(QStringLiteral("active")).toBool(), true);
+        QCOMPARE(result.value(QStringLiteral("action")).toString(),
+                 QStringLiteral("select"));
+        QCOMPARE(result.value(QStringLiteral("petKind")).toString(),
+                 QStringLiteral("cat"));
+    }
+    {
+        const QVariantMap result =
+            UserProfileService::parsePetCommand(QStringLiteral("pet kapat"));
+        QCOMPARE(result.value(QStringLiteral("active")).toBool(), true);
+        QCOMPARE(result.value(QStringLiteral("action")).toString(),
+                 QStringLiteral("disable"));
+        QCOMPARE(result.value(QStringLiteral("petKind")).toString(),
+                 QString());
+    }
+    {
+        const QVariantMap result =
+            UserProfileService::parsePetCommand(QStringLiteral("pet aç"));
+        QCOMPARE(result.value(QStringLiteral("active")).toBool(), true);
+        QCOMPARE(result.value(QStringLiteral("action")).toString(),
+                 QStringLiteral("enable"));
+        QCOMPARE(result.value(QStringLiteral("petKind")).toString(),
+                 QString());
+    }
+    {
+        const QVariantMap result =
+            UserProfileService::parsePetCommand(QStringLiteral("efektler"));
+        QCOMPARE(result.value(QStringLiteral("active")).toBool(), true);
+        QCOMPARE(result.value(QStringLiteral("action")).toString(),
+                 QStringLiteral("open"));
+        QCOMPARE(result.value(QStringLiteral("petKind")).toString(),
+                 QString());
+    }
+
+    const QStringList falsePositives = {
+        QStringLiteral("kedi"),
+        QStringLiteral("tilki"),
+        QStringLiteral("kurbağa"),
+        QStringLiteral("pet shop"),
+        QStringLiteral("kedi maması"),
+        QStringLiteral("efekt indir"),
+        QString(),
+    };
+    for (const QString &query : falsePositives) {
+        const QVariantMap result = UserProfileService::parsePetCommand(query);
+        QCOMPARE(result.value(QStringLiteral("active")).toBool(), false);
+        QCOMPARE(result.value(QStringLiteral("action")).toString(), QString());
+        QCOMPARE(result.value(QStringLiteral("petKind")).toString(), QString());
+    }
+
+    UserProfileService service;
+    QCOMPARE(service.matchPetCommand(QStringLiteral("pet aç"))
+                 .value(QStringLiteral("action"))
+                 .toString(),
+             QStringLiteral("enable"));
+    QCOMPARE(service.matchPetCommand(QStringLiteral("yoldaş nedir"))
+                 .value(QStringLiteral("active"))
+                 .toBool(),
+             false);
 }
 
 int main(int argc, char **argv)

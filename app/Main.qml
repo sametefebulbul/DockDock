@@ -11,8 +11,10 @@ Window {
     visible: false
 
     readonly property int outerMargin: 20
+    readonly property int topMargin: 48
+    readonly property int panelTopMargin: topMargin
     readonly property int maxBarWidth: 714
-    readonly property int windowHeight: 530
+    readonly property int windowHeight: 558
     readonly property int maxPanelHeight: 490
     readonly property int collapsedPanelHeight: 72
     readonly property int expandedPanelHeight: 146
@@ -21,6 +23,7 @@ Window {
     readonly property int marketPanelHeight: 386
     readonly property int weatherPanelHeight: 486
     readonly property int welcomePanelHeight: 196
+    readonly property int petSettingsPanelHeight: 268
     readonly property int resultsTopPadding: 10
     readonly property int resultItemHeight: 46
     readonly property int resultSpacing: 2
@@ -32,6 +35,7 @@ Window {
     property alias field: header.field
     property bool expanded: field.text.trim().length > 0
     property bool closing: false
+    property bool petSettingsManualOpen: false
     property int selectedIndex: 0
     readonly property int maxResultCount: 6
 
@@ -79,6 +83,21 @@ Window {
     // qmllint disable unqualified
     property var profileService: typeof profileBackend !== "undefined" ? profileBackend : null
     // qmllint enable unqualified
+    readonly property bool petEnabled: profileService !== null && profileService.petEnabled === true
+    readonly property string petKind: profileService && profileService.petKind
+        ? String(profileService.petKind) : "cat"
+    readonly property bool effectsEnabled: profileService === null || profileService.effectsEnabled === true
+    readonly property var petCommand: {
+        var query = field.text.trim()
+        if (query.length === 0 || profileService === null
+                || typeof profileService.matchPetCommand !== "function")
+            return ({ active: false, action: "", petKind: "" })
+        var matched = profileService.matchPetCommand(query)
+        return matched ? matched : ({ active: false, action: "", petKind: "" })
+    }
+    readonly property bool petCommandActive: petCommand && petCommand.active === true
+    readonly property bool petSettingsActive: petSettingsManualOpen
+        || (petCommandActive && !calcActive && !currencyActive && !weatherActive && !marketActive)
 
     // webSearchBackend is injected as a QML context property from C++.
     // qmllint disable unqualified
@@ -93,7 +112,7 @@ Window {
     // qmllint disable unqualified
     readonly property var results: {
         var query = field.text.trim()
-        if (query.length === 0 || calcActive || currencyActive || weatherActive || marketActive)
+        if (query.length === 0 || calcActive || currencyActive || weatherActive || marketActive || petSettingsActive)
             return []
         if (typeof appSearchBackend === "undefined" || appSearchBackend === null || typeof appSearchBackend.search !== "function")
             return []
@@ -109,19 +128,23 @@ Window {
     readonly property bool hasResults: results.length > 0
     readonly property int resultsPanelHeight: Math.min(370,
         collapsedPanelHeight + resultsTopPadding + resultRowHeight * results.length)
-    readonly property int targetPanelHeight: calcActive
-        ? calculatorPanelHeight
-        : (currencyActive
-            ? currencyPanelHeight
-            : (weatherActive
-                ? weatherPanelHeight
-                : (marketActive
-                    ? marketPanelHeight
-                    : (hasResults
-                        ? resultsPanelHeight
-                        : (expanded
-                            ? expandedPanelHeight
-                            : (welcomeActive ? welcomePanelHeight : collapsedPanelHeight))))))
+    readonly property int targetPanelHeight: petSettingsManualOpen
+        ? petSettingsPanelHeight
+        : (calcActive
+            ? calculatorPanelHeight
+            : (currencyActive
+                ? currencyPanelHeight
+                : (weatherActive
+                    ? weatherPanelHeight
+                    : (marketActive
+                        ? marketPanelHeight
+                        : (petSettingsActive
+                            ? petSettingsPanelHeight
+                            : (hasResults
+                                ? resultsPanelHeight
+                                : (expanded
+                                    ? expandedPanelHeight
+                                    : (welcomeActive ? welcomePanelHeight : collapsedPanelHeight))))))))
 
     onResultsChanged: {
         selectedIndex = 0
@@ -210,6 +233,7 @@ Window {
     function resetBar() {
         field.text = ""
         welcomePane.resetInput()
+        petSettingsManualOpen = false
         selectedIndex = 0
         bar.opacity = 0
         bar.scale = 0.965
@@ -225,21 +249,70 @@ Window {
         resultsList.positionViewAtIndex(selectedIndex, ListView.Contain)
     }
 
+    function closePetSettings() {
+        if (!petSettingsActive)
+            return false
+        petSettingsManualOpen = false
+        if (petCommandActive)
+            field.text = ""
+        if (visible && !closing)
+            field.forceActiveFocus()
+        return true
+    }
+
+    function applyPetCommand() {
+        if (!petCommandActive || profileService === null)
+            return false
+        var action = petCommand.action ? String(petCommand.action) : ""
+        if (action === "select" && petCommand.petKind) {
+            profileService.setPetKind(String(petCommand.petKind))
+            if (!profileService.petEnabled)
+                profileService.setPetEnabled(true)
+            field.text = ""
+            petSettingsManualOpen = false
+            petCompanion.reactHappy()
+            return true
+        }
+        if (action === "enable") {
+            profileService.setPetEnabled(true)
+            field.text = ""
+            petSettingsManualOpen = false
+            petCompanion.reactHappy()
+            return true
+        }
+        if (action === "disable") {
+            profileService.setPetEnabled(false)
+            field.text = ""
+            petSettingsManualOpen = false
+            return true
+        }
+        return false
+    }
+
     function activateSelection() {
+        if (petSettingsActive) {
+            applyPetCommand()
+            return
+        }
         if (calcActive) {
             actions.activate()
+            if (win.calcError.length === 0 && win.calcResult.length > 0)
+                petCompanion.reactHappy()
             return
         }
         if (currencyActive) {
-            currencyPane.copyResult()
+            if (currencyPane.copyResult())
+                petCompanion.reactHappy()
             return
         }
         if (weatherActive) {
-            weatherPane.copySummary()
+            if (weatherPane.copySummary())
+                petCompanion.reactHappy()
             return
         }
         if (marketActive) {
-            marketPane.copyResult()
+            if (marketPane.copyResult())
+                petCompanion.reactHappy()
             return
         }
         if (!calcActive && !currencyActive && !weatherActive && !marketActive && !hasResults) {
@@ -273,6 +346,10 @@ Window {
     Connections {
         target: win.field
         function onTextChanged() {
+            if (win.field.text.length > 0 && win.petSettingsManualOpen)
+                win.petSettingsManualOpen = false
+            if (win.field.text.length > 0)
+                petCompanion.reactTyping()
             win.syncCurrencyQuery()
         }
     }
@@ -283,6 +360,8 @@ Window {
         sequence: "Escape"
         enabled: win.visible
         onActivated: {
+            if (win.petSettingsActive && win.closePetSettings())
+                return
             if (win.currencyActive && currencyPane.closePicker())
                 return
             if (win.weatherActive && weatherPane.closeOverlay())
@@ -377,11 +456,34 @@ Window {
             color: "#66000000"
         }
 
+        PetCompanion {
+            id: petCompanion
+            anchors.left: panel.left
+            anchors.right: panel.right
+            y: panel.y - height + 4
+            z: 5
+            petKind: win.petKind
+            activeHost: win.visible && !win.closing && win.petEnabled
+            typingActive: win.expanded
+            effectsEnabled: win.effectsEnabled
+            visible: opacity > 0.005
+            opacity: win.petEnabled ? 1 : 0
+            scale: win.petEnabled ? 1 : 0.85
+            transformOrigin: Item.Bottom
+            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 165; easing.type: Easing.OutBack } }
+            onSettingsRequested: {
+                win.petSettingsManualOpen = !win.petSettingsManualOpen
+                if (!win.petSettingsManualOpen && win.visible && !win.closing)
+                    header.field.forceActiveFocus()
+            }
+        }
+
         Rectangle {
             id: panel
             objectName: "panel"
             anchors.top: parent.top
-            anchors.topMargin: win.outerMargin
+            anchors.topMargin: win.topMargin
             anchors.left: parent.left
             anchors.leftMargin: win.outerMargin
             anchors.right: parent.right
@@ -446,9 +548,38 @@ Window {
                     NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
                 }
                 onCompleted: {
+                    petCompanion.reactHappy()
                     if (win.visible && !win.closing)
                         header.field.forceActiveFocus()
                 }
+            }
+
+            PetSettingsPane {
+                id: petSettingsPane
+                objectName: "petSettingsPane"
+                y: 72
+                width: parent.width
+                height: win.petSettingsPanelHeight - 72
+                z: 3
+                service: win.profileService
+                enabled: win.petSettingsActive
+                visible: opacity > 0.005
+                opacity: win.petSettingsActive ? 1 : 0
+                scale: win.petSettingsActive ? 1 : 0.985
+                transformOrigin: Item.Top
+                transform: Translate {
+                    y: win.petSettingsActive ? 0 : 10
+                    Behavior on y {
+                        NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+                    }
+                }
+                Behavior on opacity {
+                    NumberAnimation { duration: 155; easing.type: Easing.OutCubic }
+                }
+                Behavior on scale {
+                    NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+                }
+                onClosed: win.closePetSettings()
             }
 
             ActionPane {
@@ -458,7 +589,7 @@ Window {
                 height: win.calcActive ? win.calculatorPanelHeight - 72 : 74
                 z: 1
                 readonly property bool activeView: win.expanded && !win.hasResults && !win.currencyActive
-                    && !win.weatherActive && !win.marketActive && !win.welcomeActive
+                    && !win.weatherActive && !win.marketActive && !win.petSettingsActive && !win.welcomeActive
                 query: header.field.text
                 calculatorActive: win.calcActive
                 calculatorResult: win.calcResult

@@ -30,7 +30,7 @@ add_library(dockdock_profile STATIC UserProfileService.h UserProfileService.cpp 
 target_include_directories(dockdock_profile PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(dockdock_profile PUBLIC Qt6::Core Qt6::Gui)
 add_executable(dockdock main.cpp Calculator.h)
-qt_add_resources(dockdock "qml" PREFIX "/" FILES Main.qml SearchHeader.qml ActionPane.qml CurrencyPane.qml MarketPane.qml WeatherPane.qml WeatherIcon.qml WelcomePane.qml)
+qt_add_resources(dockdock "qml" PREFIX "/" FILES Main.qml SearchHeader.qml ActionPane.qml CurrencyPane.qml MarketPane.qml WeatherPane.qml WeatherIcon.qml WelcomePane.qml SparkleBurst.qml PetCompanion.qml PetSettingsPane.qml)
 target_link_libraries(dockdock PRIVATE Qt6::Quick Qt6::QuickControls2 dockdock_currency dockdock_market dockdock_weather dockdock_search dockdock_profile)
 install(TARGETS dockdock RUNTIME DESTINATION bin)
 if(WIN32)

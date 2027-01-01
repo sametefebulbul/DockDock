@@ -143,13 +143,17 @@ int main(int argc, char** argv) {
             int w = 0;
             int h = 0;
             int r = 0;
-            QRegion region;
+            int topMargin = 20;
+            bool petEnabled = false;
+            QRegion blurRegion;
+            QRegion maskRegion;
             bool maskApplied = false;
             bool hasBlurState = false;
             bool blurActive = false;
             int blurW = 0;
             int blurH = 0;
             int blurR = 0;
+            int blurTopMargin = 20;
         };
         auto surfaceState = std::make_shared<SurfaceState>();
         auto refreshSurface = [win, root, surfaceState, &app
@@ -158,27 +162,40 @@ int main(int argc, char** argv) {
 #endif
         ] {
             constexpr int outerMargin = 20;
+            const QVariant topProp = root->property("panelTopMargin");
+            const int topMargin = (topProp.isValid() && topProp.toInt() > 0)
+                ? topProp.toInt() : outerMargin;
+            const bool petEnabled = root->property("petEnabled").toBool();
             const int w = win->width() - 2 * outerMargin;
             const int h = qRound(root->property("panelHeight").toReal());
             const int r = root->property("panelRadius").toInt();
             const bool valid = w > 0 && h > 0;
             const bool geometryChanged = !surfaceState->hasGeometry
-                || surfaceState->w != w || surfaceState->h != h || surfaceState->r != r;
+                || surfaceState->w != w || surfaceState->h != h || surfaceState->r != r
+                || surfaceState->topMargin != topMargin
+                || surfaceState->petEnabled != petEnabled;
             if (geometryChanged) {
                 surfaceState->hasGeometry = true;
                 surfaceState->w = w;
                 surfaceState->h = h;
                 surfaceState->r = r;
-                surfaceState->region = valid
-                    ? roundedRectRegion(outerMargin, outerMargin, w, h, r)
+                surfaceState->topMargin = topMargin;
+                surfaceState->petEnabled = petEnabled;
+                surfaceState->blurRegion = valid
+                    ? roundedRectRegion(outerMargin, topMargin, w, h, r)
                     : QRegion();
+                surfaceState->maskRegion = surfaceState->blurRegion;
+                if (valid && petEnabled && topMargin > 0 && w > 32) {
+                    surfaceState->maskRegion |= QRegion(
+                        outerMargin + 16, 0, w - 32, topMargin + 4);
+                }
                 surfaceState->maskApplied = false;
             }
 
             if (!win->isVisible()) {
                 surfaceState->maskApplied = false;
             } else if (!surfaceState->maskApplied) {
-                win->setMask(surfaceState->region);
+                win->setMask(surfaceState->maskRegion);
                 surfaceState->maskApplied = true;
             }
 
@@ -188,23 +205,25 @@ int main(int argc, char** argv) {
                 if (!surfaceState->hasBlurState
                     || surfaceState->blurActive != blurActive
                     || surfaceState->blurW != w || surfaceState->blurH != h
-                    || surfaceState->blurR != r) {
+                    || surfaceState->blurR != r
+                    || surfaceState->blurTopMargin != topMargin) {
                     if (!blurActive || !valid) {
                         KWindowEffects::enableBlurBehind(win, false);
                     } else {
-                        KWindowEffects::enableBlurBehind(win, true, surfaceState->region);
+                        KWindowEffects::enableBlurBehind(win, true, surfaceState->blurRegion);
                     }
                     surfaceState->hasBlurState = true;
                     surfaceState->blurActive = blurActive;
                     surfaceState->blurW = w;
                     surfaceState->blurH = h;
                     surfaceState->blurR = r;
+                    surfaceState->blurTopMargin = topMargin;
                 }
             }
 #endif
 #ifdef Q_OS_WIN
             if (app.platformName() != QLatin1String("offscreen")) {
-                winPlatform.applySurface(win, outerMargin, outerMargin, w, h, r,
+                winPlatform.applySurface(win, outerMargin, topMargin, w, h, r,
                                          valid && root->property("blurActive").toBool());
             }
 #endif
@@ -214,6 +233,7 @@ int main(int argc, char** argv) {
         QObject::connect(root, SIGNAL(blurActiveChanged()), surfaceSync, SLOT(refresh()));
         QObject::connect(root, SIGNAL(panelHeightChanged()), surfaceSync, SLOT(refresh()));
         QObject::connect(root, SIGNAL(panelRadiusChanged()), surfaceSync, SLOT(refresh()));
+        QObject::connect(root, SIGNAL(petEnabledChanged()), surfaceSync, SLOT(refresh()));
         QObject::connect(win, &QWindow::widthChanged, surfaceSync, &SurfaceSync::refresh);
         QObject::connect(win, &QWindow::visibleChanged, surfaceSync, &SurfaceSync::refresh);
         surfaceSync->refresh();
@@ -231,16 +251,18 @@ int main(int argc, char** argv) {
             ls->setWantsToBeOnActiveScreen(true);
             ls->setScope(QStringLiteral("dock"));
 
-            updateLayerMargins = [win, ls] {
+            updateLayerMargins = [win, root, ls] {
                 QScreen* s = win->screen() ? win->screen() : QGuiApplication::primaryScreen();
                 if (!s) {
                     ls->setMargins(QMargins());
                     return;
                 }
                 const QRect avail = s->availableGeometry();
-                constexpr int outerMargin = 20;
+                const QVariant topProp = root->property("panelTopMargin");
+                const int topMargin = (topProp.isValid() && topProp.toInt() > 0)
+                    ? topProp.toInt() : 20;
                 const int expandedHeight = win->height();
-                const int top = qMin(qMax(0, qRound(avail.height() * 0.18) - outerMargin),
+                const int top = qMin(qMax(0, qRound(avail.height() * 0.18) - topMargin),
                                      qMax(0, avail.height() - expandedHeight));
                 ls->setMargins(QMargins(0, top, 0, 0));
             };
