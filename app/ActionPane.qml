@@ -4,10 +4,17 @@ Item {
     id: root
 
     property string query: ""
+    property var knownSite: null
     property bool calculatorActive: false
     property string calculatorResult: ""
     property string calculatorError: ""
     property bool copied: false
+    readonly property bool knownSiteActive: query.trim().length > 0
+        && knownSite !== null && knownSite.matched === true
+    readonly property string knownSiteName: knownSiteActive && knownSite.name
+        ? String(knownSite.name) : ""
+    readonly property string knownSiteHost: knownSiteActive && knownSite.host
+        ? String(knownSite.host) : ""
     readonly property bool hasCalculationError: calculatorActive && calculatorError.length > 0
     readonly property bool canCopy: calculatorActive
         ? (!hasCalculationError && calculatorResult.length > 0)
@@ -15,7 +22,11 @@ Item {
     readonly property string actionLabel: {
         if (calculatorActive)
             return hasCalculationError ? qsTr("Hesaplanamadı") : (copied ? qsTr("Kopyalandı") : qsTr("Sonucu kopyala"))
-        return copied ? qsTr("Kopyalandı") : qsTr("Web’de ara")
+        if (copied)
+            return qsTr("Kopyalandı")
+        if (knownSiteActive && knownSiteName.length > 0)
+            return qsTr("%1 sitesini aç").arg(knownSiteName)
+        return qsTr("Web’de ara")
     }
 
     signal copyRequested()
@@ -28,7 +39,9 @@ Item {
     Accessible.name: root.actionLabel
     Accessible.description: root.calculatorActive
         ? (root.hasCalculationError ? qsTr("Hesaplama hatası") : qsTr("Hesaplama sonucunu panoya kopyala"))
-        : qsTr("Sorguyu varsayılan tarayıcıda ara")
+        : (root.knownSiteActive && root.knownSiteName.length > 0
+            ? qsTr("%1 sitesini varsayılan tarayıcıda aç").arg(root.knownSiteName)
+            : qsTr("Sorguyu varsayılan tarayıcıda ara"))
     Accessible.onPressAction: root.activate()
 
     function activate() {
@@ -172,7 +185,9 @@ Item {
 
             Text {
                 width: parent.width
-                text: qsTr("Web’de ara")
+                text: root.knownSiteActive && root.knownSiteName.length > 0
+                    ? qsTr("%1 sitesini aç").arg(root.knownSiteName)
+                    : qsTr("Web’de ara")
                 color: "#f5f7fb"
                 font.family: "Adwaita Sans"
                 font.pixelSize: 15
@@ -183,7 +198,11 @@ Item {
 
             Text {
                 width: parent.width
-                text: qsTr("Tarayıcıda yeni sekmede aç · %1").arg(root.query.trim())
+                text: root.knownSiteActive
+                    ? (root.knownSiteHost.length > 0
+                        ? qsTr("%1 · Tarayıcıda yeni sekmede aç").arg(root.knownSiteHost)
+                        : qsTr("Tarayıcıda yeni sekmede aç"))
+                    : qsTr("Tarayıcıda yeni sekmede aç · %1").arg(root.query.trim())
                 color: "#9aa6bf"
                 font.family: "Adwaita Sans"
                 font.pixelSize: 12

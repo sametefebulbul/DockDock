@@ -43,6 +43,7 @@ private slots:
     void sanitizeNameStripsControlCharsAndCapsLength();
     void corruptConfigFallsBackSafely();
     void buildSearchUrlEncodesTurkishAndSpecialChars();
+    void knownSitesResolveDirectly();
     void openSearchUsesInjectedOpenerAndRejectsEmpty();
     void petAndEffectsDefaultsAndPersistence();
     void legacyProfileJsonDefaultsPetSettings();
@@ -223,6 +224,54 @@ void TestProfileWeb::buildSearchUrlEncodesTurkishAndSpecialChars()
              specialQuery);
 }
 
+void TestProfileWeb::knownSitesResolveDirectly()
+{
+    const QUrl youtube = WebSearchService::buildDestinationUrl(QStringLiteral("  YouTube  "));
+    QCOMPARE(youtube.scheme(), QStringLiteral("https"));
+    QCOMPARE(youtube.host(), QStringLiteral("www.youtube.com"));
+
+    const QUrl whatsapp = WebSearchService::buildDestinationUrl(QStringLiteral("whatsapp"));
+    QCOMPARE(whatsapp.host(), QStringLiteral("web.whatsapp.com"));
+
+    const QUrl whatsappWeb = WebSearchService::buildDestinationUrl(QStringLiteral("WHATSAPP   WEB"));
+    QCOMPARE(whatsappWeb.host(), QStringLiteral("web.whatsapp.com"));
+
+    const QUrl translate = WebSearchService::buildDestinationUrl(QStringLiteral("ÇEVİRİ"));
+    QCOMPARE(translate.host(), QStringLiteral("translate.google.com"));
+    QCOMPARE(translate.scheme(), QStringLiteral("https"));
+
+    const QUrl hepsi = WebSearchService::buildDestinationUrl(QStringLiteral("hepsi burada"));
+    QCOMPARE(hepsi.host(), QStringLiteral("www.hepsiburada.com"));
+
+    const QUrl twitter = WebSearchService::buildDestinationUrl(QStringLiteral("twitter"));
+    QCOMPARE(twitter.host(), QStringLiteral("x.com"));
+
+    const QVariantMap match =
+        WebSearchService::matchKnownSite(QStringLiteral("youtube"));
+    QCOMPARE(match.value(QStringLiteral("matched")).toBool(), true);
+    QCOMPARE(match.value(QStringLiteral("name")).toString(), QStringLiteral("YouTube"));
+    QCOMPARE(match.value(QStringLiteral("host")).toString(), QStringLiteral("www.youtube.com"));
+    QVERIFY(WebSearchService::matchKnownSite(QStringLiteral("youtube video"))
+                .value(QStringLiteral("matched"))
+                .toBool() == false);
+    QVERIFY(WebSearchService::matchKnownSite(QString())
+                .value(QStringLiteral("matched"))
+                .toBool() == false);
+
+    const QUrl phrase = WebSearchService::buildDestinationUrl(QStringLiteral("youtube video"));
+    QCOMPARE(phrase.host(), QStringLiteral("www.google.com"));
+    QCOMPARE(phrase.path(), QStringLiteral("/search"));
+
+    WebSearchService service;
+    const QVariantMap preview = service.knownSite(QStringLiteral("whatsapp"));
+    QCOMPARE(preview.value(QStringLiteral("matched")).toBool(), true);
+    QCOMPARE(preview.value(QStringLiteral("name")).toString(), QStringLiteral("WhatsApp Web"));
+    QCOMPARE(service.knownSite(QStringLiteral("youtube video"))
+                 .value(QStringLiteral("matched"))
+                 .toBool(),
+             false);
+}
+
 void TestProfileWeb::openSearchUsesInjectedOpenerAndRejectsEmpty()
 {
     WebSearchService service;
@@ -252,6 +301,14 @@ void TestProfileWeb::openSearchUsesInjectedOpenerAndRejectsEmpty()
     QCOMPARE(opened.last(),
              WebSearchService::buildSearchUrl(
                  QStringLiteral("c++ & qt #1 100% çözüm")));
+
+    openerResult = true;
+    QVERIFY(service.openSearch(QStringLiteral("youtube")));
+    QCOMPARE(opened.size(), 3);
+    QCOMPARE(opened.last().host(), QStringLiteral("www.youtube.com"));
+    QVERIFY(service.openSearch(QStringLiteral("whatsapp")));
+    QCOMPARE(opened.size(), 4);
+    QCOMPARE(opened.last().host(), QStringLiteral("web.whatsapp.com"));
 }
 
 void TestProfileWeb::petAndEffectsDefaultsAndPersistence()

@@ -103,6 +103,16 @@ Window {
     property var webSearchService: typeof webSearchBackend !== "undefined" ? webSearchBackend : null
     // qmllint enable unqualified
 
+    readonly property var knownSite: {
+        var query = field.text.trim()
+        if (query.length === 0 || calcActive || currencyActive || weatherActive || marketActive || petSettingsActive)
+            return ({ matched: false })
+        if (win.webSearchService === null || typeof win.webSearchService.knownSite !== "function")
+            return ({ matched: false })
+        var site = win.webSearchService.knownSite(query)
+        return site ? site : ({ matched: false })
+    }
+
     readonly property bool welcomeActive: !petSettingsManualOpen && profileService !== null
         && profileService.needsOnboarding === true && !expanded
 
@@ -619,6 +629,7 @@ Window {
                 readonly property bool activeView: win.expanded && !win.hasResults && !win.currencyActive
                     && !win.weatherActive && !win.marketActive && !win.petSettingsActive && !win.welcomeActive
                 query: header.field.text
+                knownSite: win.knownSite
                 calculatorActive: win.calcActive
                 calculatorResult: win.calcResult
                 calculatorError: win.calcError

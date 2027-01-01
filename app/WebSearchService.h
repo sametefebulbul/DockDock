@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QUrl>
+#include <QVariantMap>
 
 #include <functional>
 
@@ -15,9 +16,12 @@ public:
     ~WebSearchService() override;
 
     static QUrl buildSearchUrl(const QString &query);
+    static QUrl buildDestinationUrl(const QString &query);
+    static QVariantMap matchKnownSite(const QString &query);
 
     void setUrlOpener(std::function<bool(const QUrl &)> opener);
 
+    Q_INVOKABLE QVariantMap knownSite(const QString &query) const;
     Q_INVOKABLE bool openSearch(const QString &query);
 
 private:
