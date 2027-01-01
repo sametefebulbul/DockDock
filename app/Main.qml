@@ -19,6 +19,7 @@ Window {
     readonly property int calculatorPanelHeight: 158
     readonly property int currencyPanelHeight: 366
     readonly property int weatherPanelHeight: 486
+    readonly property int welcomePanelHeight: 196
     readonly property int resultsTopPadding: 10
     readonly property int resultItemHeight: 46
     readonly property int resultSpacing: 2
@@ -65,6 +66,19 @@ Window {
         && weatherService !== null && weatherService.active === true
     // qmllint enable unqualified
 
+    // profileBackend is injected as a QML context property from C++.
+    // qmllint disable unqualified
+    property var profileService: typeof profileBackend !== "undefined" ? profileBackend : null
+    // qmllint enable unqualified
+
+    // webSearchBackend is injected as a QML context property from C++.
+    // qmllint disable unqualified
+    property var webSearchService: typeof webSearchBackend !== "undefined" ? webSearchBackend : null
+    // qmllint enable unqualified
+
+    readonly property bool welcomeActive: profileService !== null
+        && profileService.needsOnboarding === true && !expanded
+
     // Top matches for the current query, or an empty list when appSearchBackend is unavailable.
     // appSearchBackend is injected as a QML context property from C++.
     // qmllint disable unqualified
@@ -94,7 +108,9 @@ Window {
                 ? weatherPanelHeight
                 : (hasResults
                     ? resultsPanelHeight
-                    : (expanded ? expandedPanelHeight : collapsedPanelHeight))))
+                    : (expanded
+                        ? expandedPanelHeight
+                        : (welcomeActive ? welcomePanelHeight : collapsedPanelHeight)))))
 
     onResultsChanged: {
         selectedIndex = 0
@@ -111,8 +127,12 @@ Window {
 
     onActiveChanged: {
         if (active) {
-            if (visible && !closing)
-                field.forceActiveFocus()
+            if (visible && !closing) {
+                if (welcomeActive)
+                    welcomePane.focusNameField()
+                else
+                    field.forceActiveFocus()
+            }
         } else if (visible && !closing) {
             closeBar()
         }
@@ -139,7 +159,12 @@ Window {
         }
 
         requestActivate()
-        field.forceActiveFocus()
+        if (welcomeActive) {
+            welcomePane.focusNameField()
+            Qt.callLater(welcomePane.focusNameField)
+        } else {
+            field.forceActiveFocus()
+        }
         openAnim.restart()
     }
 
@@ -170,6 +195,7 @@ Window {
 
     function resetBar() {
         field.text = ""
+        welcomePane.resetInput()
         selectedIndex = 0
         bar.opacity = 0
         bar.scale = 0.965
@@ -198,13 +224,21 @@ Window {
             weatherPane.copySummary()
             return
         }
-        if (!hasResults) {
-            actions.copyQuery()
+        if (!calcActive && !currencyActive && !weatherActive && !hasResults) {
+            openWebSearch(field.text)
             return
         }
         var item = results[selectedIndex]
         if (item)
             launchResult(item)
+    }
+
+    function openWebSearch(query) {
+        if (typeof webSearchService === "undefined" || webSearchService === null
+                || typeof webSearchService.openSearch !== "function")
+            return
+        if (webSearchService.openSearch(query))
+            closeBar()
     }
 
     function launchResult(item) {
@@ -359,10 +393,44 @@ Window {
                 width: parent.width
                 height: 72
                 z: 1
-                locked: currencyPane.pickerOpen || weatherPane.overlayOpen
+                placeholderText: win.profileService && win.profileService.placeholderText
+                    ? String(win.profileService.placeholderText)
+                    : qsTr("Nasıl yardımcı olabilirim?")
+                locked: currencyPane.pickerOpen || weatherPane.overlayOpen || win.welcomeActive
                 onDismissed: win.closeBar()
                 onSubmitted: win.activateSelection()
                 onMoveRequested: function(delta) { win.moveSelection(delta) }
+            }
+
+            WelcomePane {
+                id: welcomePane
+                objectName: "welcomePane"
+                y: 72
+                width: parent.width
+                height: win.welcomePanelHeight - 72
+                z: 2
+                service: win.profileService
+                enabled: win.welcomeActive
+                visible: opacity > 0.005
+                opacity: win.welcomeActive ? 1 : 0
+                scale: win.welcomeActive ? 1 : 0.985
+                transformOrigin: Item.Top
+                transform: Translate {
+                    y: win.welcomeActive ? 0 : 10
+                    Behavior on y {
+                        NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+                    }
+                }
+                Behavior on opacity {
+                    NumberAnimation { duration: 155; easing.type: Easing.OutCubic }
+                }
+                Behavior on scale {
+                    NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+                }
+                onCompleted: {
+                    if (win.visible && !win.closing)
+                        header.field.forceActiveFocus()
+                }
             }
 
             ActionPane {
@@ -371,7 +439,8 @@ Window {
                 width: parent.width
                 height: win.calcActive ? win.calculatorPanelHeight - 72 : 74
                 z: 1
-                readonly property bool activeView: win.expanded && !win.hasResults && !win.currencyActive && !win.weatherActive
+                readonly property bool activeView: win.expanded && !win.hasResults && !win.currencyActive
+                    && !win.weatherActive && !win.welcomeActive
                 query: header.field.text
                 calculatorActive: win.calcActive
                 calculatorResult: win.calcResult
@@ -395,6 +464,7 @@ Window {
                     header.field.cursorPosition = header.field.length
                     header.field.forceActiveFocus()
                 }
+                onWebSearchRequested: win.openWebSearch(header.field.text)
             }
 
             CurrencyPane {

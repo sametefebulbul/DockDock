@@ -15,10 +15,11 @@ Item {
     readonly property string actionLabel: {
         if (calculatorActive)
             return hasCalculationError ? qsTr("Hesaplanamadı") : (copied ? qsTr("Kopyalandı") : qsTr("Sonucu kopyala"))
-        return copied ? qsTr("Kopyalandı") : qsTr("Metni kopyala")
+        return copied ? qsTr("Kopyalandı") : qsTr("Web’de ara")
     }
 
     signal copyRequested()
+    signal webSearchRequested()
 
     implicitWidth: 674
     implicitHeight: 74
@@ -27,7 +28,7 @@ Item {
     Accessible.name: root.actionLabel
     Accessible.description: root.calculatorActive
         ? (root.hasCalculationError ? qsTr("Hesaplama hatası") : qsTr("Hesaplama sonucunu panoya kopyala"))
-        : qsTr("Sorguyu panoya kopyala")
+        : qsTr("Sorguyu varsayılan tarayıcıda ara")
     Accessible.onPressAction: root.activate()
 
     function activate() {
@@ -44,13 +45,15 @@ Item {
         }
         if (query.trim().length === 0)
             return
-        copyRequested()
-        copied = true
-        feedbackTimer.restart()
+        webSearchRequested()
     }
 
     function copyQuery() {
-        activate()
+        if (query.trim().length === 0)
+            return
+        copyRequested()
+        copied = true
+        feedbackTimer.restart()
     }
 
     onQueryChanged: {
@@ -108,7 +111,7 @@ Item {
         onClicked: root.activate()
     }
 
-    // Normal fallback: copy the typed query.
+    // Normal fallback: open the typed query as a web search in the default browser.
     Item {
         id: normalContent
         anchors.fill: parent
@@ -122,58 +125,160 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
 
         Canvas {
-            id: copyIcon
+            id: webIcon
             width: 20
             height: 20
             anchors.left: parent.left
             anchors.leftMargin: 16
             anchors.verticalCenter: parent.verticalCenter
+            antialiasing: true
+
             onPaint: {
                 var c = getContext("2d")
                 c.reset()
                 c.lineWidth = 1.6
                 c.lineCap = "round"
                 c.lineJoin = "round"
+                c.strokeStyle = "#adbbff"
 
-                function roundedRect(x, y, w, h, r) {
-                    c.beginPath()
-                    c.moveTo(x + r, y)
-                    c.lineTo(x + w - r, y)
-                    c.quadraticCurveTo(x + w, y, x + w, y + r)
-                    c.lineTo(x + w, y + h - r)
-                    c.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
-                    c.lineTo(x + r, y + h)
-                    c.quadraticCurveTo(x, y + h, x, y + h - r)
-                    c.lineTo(x, y + r)
-                    c.quadraticCurveTo(x, y, x + r, y)
-                    c.closePath()
-                }
-
-                // Back sheet, slightly dimmer for depth.
-                c.strokeStyle = "#b9c5e8"
-                roundedRect(7, 3, 9.5, 11.5, 2.2)
+                c.beginPath()
+                c.arc(10, 10, 7.2, 0, Math.PI * 2)
                 c.stroke()
 
-                // Front sheet.
                 c.strokeStyle = "#f2f5ff"
-                roundedRect(3.5, 6, 9.5, 11, 2.2)
+                c.lineWidth = 1.4
+                c.save()
+                c.translate(10, 10)
+                c.scale(0.45, 1)
+                c.beginPath()
+                c.arc(0, 0, 7.2, 0, Math.PI * 2)
+                c.restore()
+                c.stroke()
+
+                c.beginPath()
+                c.moveTo(2.8, 10)
+                c.lineTo(17.2, 10)
                 c.stroke()
             }
         }
 
-        Text {
-            id: label
-            anchors.left: copyIcon.right
+        Column {
+            anchors.left: webIcon.right
             anchors.leftMargin: 11
-            anchors.right: keycap.left
-            anchors.rightMargin: 12
+            anchors.right: fallbackCopyButton.left
+            anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            text: root.actionLabel
-            color: "#f5f7fb"
-            font.family: "Adwaita Sans"
-            font.pixelSize: 15
-            font.weight: Font.Medium
-            elide: Text.ElideRight
+            spacing: 2
+
+            Text {
+                width: parent.width
+                text: qsTr("Web’de ara")
+                color: "#f5f7fb"
+                font.family: "Adwaita Sans"
+                font.pixelSize: 15
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+            }
+
+            Text {
+                width: parent.width
+                text: qsTr("Tarayıcıda yeni sekmede aç · %1").arg(root.query.trim())
+                color: "#9aa6bf"
+                font.family: "Adwaita Sans"
+                font.pixelSize: 12
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+            }
+        }
+
+        Rectangle {
+            id: fallbackCopyButton
+            objectName: "fallbackCopyButton"
+            anchors.right: keycap.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            width: 28
+            height: 26
+            radius: 8
+            color: root.copied
+                ? "#2a9fd6a8"
+                : (fallbackCopyMouse.containsMouse ? "#2b9fb4ff" : "#14ffffff")
+            border.width: 1
+            border.color: root.copied
+                ? "#559fd6a8"
+                : (fallbackCopyMouse.containsMouse ? "#66aab8ff" : "#2effffff")
+            scale: fallbackCopyMouse.pressed ? 0.94 : 1
+
+            Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: 100 } }
+
+            Accessible.role: Accessible.Button
+            Accessible.name: root.copied ? qsTr("Sorgu kopyalandı") : qsTr("Sorguyu kopyala")
+            Accessible.description: qsTr("Arama sorgusunu panoya kopyala")
+            Accessible.onPressAction: root.copyQuery()
+
+            Canvas {
+                id: fallbackCopyIcon
+                anchors.centerIn: parent
+                width: 14
+                height: 14
+                antialiasing: true
+                property bool copiedState: root.copied
+                property bool hovered: fallbackCopyMouse.containsMouse
+
+                onCopiedStateChanged: requestPaint()
+                onHoveredChanged: requestPaint()
+
+                onPaint: {
+                    var c = getContext("2d")
+                    c.reset()
+                    c.lineWidth = 1.5
+                    c.lineCap = "round"
+                    c.lineJoin = "round"
+                    c.strokeStyle = copiedState ? "#c9f2d2" : (hovered ? "#f2f5ff" : "#b9c5e8")
+
+                    if (copiedState) {
+                        c.beginPath()
+                        c.moveTo(2.5, 7.5)
+                        c.lineTo(5.5, 10.5)
+                        c.lineTo(11.5, 3.5)
+                        c.stroke()
+                        return
+                    }
+
+                    function roundedRect(x, y, w, h, r) {
+                        c.beginPath()
+                        c.moveTo(x + r, y)
+                        c.lineTo(x + w - r, y)
+                        c.quadraticCurveTo(x + w, y, x + w, y + r)
+                        c.lineTo(x + w, y + h - r)
+                        c.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+                        c.lineTo(x + r, y + h)
+                        c.quadraticCurveTo(x, y + h, x, y + h - r)
+                        c.lineTo(x, y + r)
+                        c.quadraticCurveTo(x, y, x + r, y)
+                        c.closePath()
+                    }
+
+                    c.strokeStyle = copiedState ? "#c9f2d2" : "#9fb0d6"
+                    roundedRect(6.5, 2.5, 5.5, 7, 1.4)
+                    c.stroke()
+
+                    c.strokeStyle = copiedState ? "#c9f2d2" : (hovered ? "#f2f5ff" : "#b9c5e8")
+                    roundedRect(2.5, 4.5, 5.5, 7, 1.4)
+                    c.stroke()
+                }
+            }
+
+            MouseArea {
+                id: fallbackCopyMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.copyQuery()
+            }
         }
 
         Rectangle {

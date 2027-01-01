@@ -16,7 +16,9 @@
 #include "AppIconProvider.h"
 #include "Calculator.h"
 #include "CurrencyService.h"
+#include "UserProfileService.h"
 #include "WeatherService.h"
+#include "WebSearchService.h"
 #ifdef Q_OS_WIN
 #include "platform/win/WinPlatform.h"
 #endif
@@ -116,11 +118,15 @@ int main(int argc, char** argv) {
     Calculator calculator;
     CurrencyService currency;
     WeatherService weather;
+    UserProfileService userProfile;
+    WebSearchService webSearch;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("appSearchBackend"), &appSearch);
     engine.rootContext()->setContextProperty(QStringLiteral("calculatorBackend"), &calculator);
     engine.rootContext()->setContextProperty(QStringLiteral("currencyBackend"), &currency);
     engine.rootContext()->setContextProperty(QStringLiteral("weatherBackend"), &weather);
+    engine.rootContext()->setContextProperty(QStringLiteral("profileBackend"), &userProfile);
+    engine.rootContext()->setContextProperty(QStringLiteral("webSearchBackend"), &webSearch);
     engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider());
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty()) { qCritical() << "DockDock: QML load failed"; return 1; }

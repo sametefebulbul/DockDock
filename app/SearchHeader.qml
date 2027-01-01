@@ -8,6 +8,7 @@ Item {
 
     property alias field: input
     property bool locked: false
+    property string placeholderText: qsTr("Nasıl yardımcı olabilirim?")
 
     signal dismissed()
     signal submitted()
@@ -49,7 +50,7 @@ Item {
         anchors.right: input.right
         anchors.verticalCenter: input.verticalCenter
         visible: input.text.length === 0 && input.preeditText.length === 0
-        text: qsTr("DockDock’ta ara…")
+        text: root.placeholderText
         color: "#8a93a8"
         font: input.font
         elide: Text.ElideRight
