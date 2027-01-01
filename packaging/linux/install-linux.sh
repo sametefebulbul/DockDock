@@ -69,6 +69,10 @@ X-GNOME-Autostart-enabled=true
 EOF
 
 echo "== Restarting DockDock =="
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop app-dockdock@autostart.service 2>/dev/null || true
+    systemctl --user stop dockdock-daemon.service 2>/dev/null || true
+fi
 if pgrep -x dockdock >/dev/null 2>&1; then
     pkill -x dockdock || true
     for _ in $(seq 1 20); do
@@ -78,7 +82,13 @@ if pgrep -x dockdock >/dev/null 2>&1; then
 fi
 
 if [ "$NO_START" -eq 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
-    nohup "$BIN_DIR/dockdock" >/dev/null 2>&1 &
+    if command -v systemd-run >/dev/null 2>&1 \
+            && systemctl --user show-environment >/dev/null 2>&1 \
+            && systemd-run --user --quiet --collect --unit=dockdock-daemon "$BIN_DIR/dockdock"; then
+        :
+    else
+        setsid "$BIN_DIR/dockdock" >/dev/null 2>&1 < /dev/null &
+    fi
 fi
 
 echo "Installed: $BIN_DIR/dockdock"
