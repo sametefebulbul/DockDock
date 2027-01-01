@@ -8,7 +8,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -91,7 +91,7 @@ jobs:
           if (-not (Test-Path "dist\DockDock-Setup.exe")) { throw "DockDock-Setup.exe missing" }
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: DockDock-Windows
           if-no-files-found: error
@@ -102,14 +102,17 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Qt 6 and build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            cmake ninja-build \
+            cmake ninja-build pkg-config \
             qt6-base-dev qt6-declarative-dev qt6-svg-dev qt6-positioning-dev \
+            libkf6service-dev libkf6kio-dev libkf6iconthemes-dev \
+            libkf6windowsystem-dev libkf6globalaccel-dev \
+            zlib1g-dev libzstd-dev liblzma-dev liblz4-dev \
             libgl1-mesa-dev libxkbcommon-dev
 
       - name: Configure
@@ -131,7 +134,7 @@ jobs:
       contents: write
     steps:
       - name: Download Windows artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: DockDock-Windows
           path: dist
