@@ -7,6 +7,11 @@ target_include_directories(test_currency PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..
 target_compile_features(test_currency PRIVATE cxx_std_20)
 target_link_libraries(test_currency PRIVATE Qt6::Test Qt6::Gui dockdock_currency)
 
+add_executable(test_market test_market.cpp)
+target_include_directories(test_market PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../app")
+target_compile_features(test_market PRIVATE cxx_std_20)
+target_link_libraries(test_market PRIVATE Qt6::Test Qt6::Gui dockdock_market)
+
 add_executable(test_weather test_weather.cpp)
 target_include_directories(test_weather PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../app")
 target_compile_features(test_weather PRIVATE cxx_std_20)
@@ -40,6 +45,7 @@ endif()
 
 enable_testing()
 add_test(NAME test_currency COMMAND test_currency)
+add_test(NAME test_market COMMAND test_market)
 add_test(NAME test_calculator COMMAND test_calculator)
 add_test(NAME test_weather COMMAND test_weather)
 add_test(NAME test_trigger COMMAND test_trigger)

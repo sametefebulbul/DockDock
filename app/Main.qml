@@ -18,6 +18,7 @@ Window {
     readonly property int expandedPanelHeight: 146
     readonly property int calculatorPanelHeight: 158
     readonly property int currencyPanelHeight: 366
+    readonly property int marketPanelHeight: 386
     readonly property int weatherPanelHeight: 486
     readonly property int welcomePanelHeight: 196
     readonly property int resultsTopPadding: 10
@@ -66,6 +67,14 @@ Window {
         && weatherService !== null && weatherService.active === true
     // qmllint enable unqualified
 
+    // marketBackend is injected as a QML context property from C++.
+    // qmllint disable unqualified
+    property var marketService: typeof marketBackend !== "undefined" ? marketBackend : null
+    readonly property bool marketActive: field.text.length > 0
+        && !calcActive && !currencyActive && !weatherActive
+        && marketService !== null && marketService.active === true
+    // qmllint enable unqualified
+
     // profileBackend is injected as a QML context property from C++.
     // qmllint disable unqualified
     property var profileService: typeof profileBackend !== "undefined" ? profileBackend : null
@@ -84,7 +93,7 @@ Window {
     // qmllint disable unqualified
     readonly property var results: {
         var query = field.text.trim()
-        if (query.length === 0 || calcActive || currencyActive || weatherActive)
+        if (query.length === 0 || calcActive || currencyActive || weatherActive || marketActive)
             return []
         if (typeof appSearchBackend === "undefined" || appSearchBackend === null || typeof appSearchBackend.search !== "function")
             return []
@@ -106,11 +115,13 @@ Window {
             ? currencyPanelHeight
             : (weatherActive
                 ? weatherPanelHeight
-                : (hasResults
-                    ? resultsPanelHeight
-                    : (expanded
-                        ? expandedPanelHeight
-                        : (welcomeActive ? welcomePanelHeight : collapsedPanelHeight)))))
+                : (marketActive
+                    ? marketPanelHeight
+                    : (hasResults
+                        ? resultsPanelHeight
+                        : (expanded
+                            ? expandedPanelHeight
+                            : (welcomeActive ? welcomePanelHeight : collapsedPanelHeight))))))
 
     onResultsChanged: {
         selectedIndex = 0
@@ -176,6 +187,9 @@ Window {
         if (typeof weatherBackend !== "undefined" && weatherBackend !== null
                 && typeof weatherBackend.setQuery === "function")
             weatherBackend.setQuery(header.field.text)
+        if (typeof marketBackend !== "undefined" && marketBackend !== null
+                && typeof marketBackend.setQuery === "function")
+            marketBackend.setQuery(header.field.text)
         // qmllint enable unqualified
     }
 
@@ -224,7 +238,11 @@ Window {
             weatherPane.copySummary()
             return
         }
-        if (!calcActive && !currencyActive && !weatherActive && !hasResults) {
+        if (marketActive) {
+            marketPane.copyResult()
+            return
+        }
+        if (!calcActive && !currencyActive && !weatherActive && !marketActive && !hasResults) {
             openWebSearch(field.text)
             return
         }
@@ -440,7 +458,7 @@ Window {
                 height: win.calcActive ? win.calculatorPanelHeight - 72 : 74
                 z: 1
                 readonly property bool activeView: win.expanded && !win.hasResults && !win.currencyActive
-                    && !win.weatherActive && !win.welcomeActive
+                    && !win.weatherActive && !win.marketActive && !win.welcomeActive
                 query: header.field.text
                 calculatorActive: win.calcActive
                 calculatorResult: win.calcResult
@@ -493,6 +511,33 @@ Window {
                     NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
                 }
                 onPickerClosed: header.field.forceActiveFocus()
+            }
+
+            MarketPane {
+                id: marketPane
+                objectName: "marketPane"
+                y: 72
+                width: parent.width
+                height: win.marketPanelHeight - 72
+                z: 2
+                service: win.marketService
+                enabled: win.marketActive
+                visible: opacity > 0.005
+                opacity: win.marketActive ? 1 : 0
+                scale: win.marketActive ? 1 : 0.985
+                transformOrigin: Item.Top
+                transform: Translate {
+                    y: win.marketActive ? 0 : 10
+                    Behavior on y {
+                        NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+                    }
+                }
+                Behavior on opacity {
+                    NumberAnimation { duration: 155; easing.type: Easing.OutCubic }
+                }
+                Behavior on scale {
+                    NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+                }
             }
 
             WeatherPane {

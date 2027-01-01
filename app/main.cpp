@@ -16,6 +16,7 @@
 #include "AppIconProvider.h"
 #include "Calculator.h"
 #include "CurrencyService.h"
+#include "MarketService.h"
 #include "UserProfileService.h"
 #include "WeatherService.h"
 #include "WebSearchService.h"
@@ -117,6 +118,7 @@ int main(int argc, char** argv) {
     AppSearch appSearch;
     Calculator calculator;
     CurrencyService currency;
+    MarketService market;
     WeatherService weather;
     UserProfileService userProfile;
     WebSearchService webSearch;
@@ -124,6 +126,7 @@ int main(int argc, char** argv) {
     engine.rootContext()->setContextProperty(QStringLiteral("appSearchBackend"), &appSearch);
     engine.rootContext()->setContextProperty(QStringLiteral("calculatorBackend"), &calculator);
     engine.rootContext()->setContextProperty(QStringLiteral("currencyBackend"), &currency);
+    engine.rootContext()->setContextProperty(QStringLiteral("marketBackend"), &market);
     engine.rootContext()->setContextProperty(QStringLiteral("weatherBackend"), &weather);
     engine.rootContext()->setContextProperty(QStringLiteral("profileBackend"), &userProfile);
     engine.rootContext()->setContextProperty(QStringLiteral("webSearchBackend"), &webSearch);
