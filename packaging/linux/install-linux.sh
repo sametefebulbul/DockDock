@@ -35,9 +35,10 @@ cmake --build "$BUILD_DIR" -j
 
 echo "== Running tests =="
 QT_QPA_PLATFORM=offscreen ctest --test-dir "$BUILD_DIR" --output-on-failure
+QT_QPA_PLATFORM=offscreen "$BUILD_DIR/app/dockdock" --check-qml
 
 echo "== Installing to $BIN_DIR =="
-cmake --install "$BUILD_DIR" --prefix "$HOME/.local"
+cmake --install "$BUILD_DIR" --prefix "$HOME/.local" --strip
 
 mkdir -p "$APPLICATIONS_DIR" "$ICONS_DIR" "$AUTOSTART_DIR"
 install -m 0644 "$ROOT/packaging/assets/dockdock.svg" "$ICONS_DIR/dockdock.svg"
@@ -48,7 +49,7 @@ cat > "$DESKTOP_FILE" <<EOF
 Type=Application
 Name=DockDock
 Comment=Minimal launcher
-Exec=$BIN_DIR/dockdock
+Exec="$BIN_DIR/dockdock" --show
 Icon=dockdock
 Terminal=false
 Categories=Utility;
@@ -61,7 +62,7 @@ cat > "$AUTOSTART_FILE" <<EOF
 Type=Application
 Name=DockDock
 Comment=Minimal launcher
-Exec=$BIN_DIR/dockdock
+Exec="$BIN_DIR/dockdock"
 Icon=dockdock
 Terminal=false
 X-GNOME-Autostart-enabled=true

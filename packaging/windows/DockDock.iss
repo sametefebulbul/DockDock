@@ -4,12 +4,18 @@
 #ifndef SourceDir
   #define SourceDir "../../dist/DockDock"
 #endif
+#ifndef AppVersion
+  #define AppVersion "0.1.0"
+#endif
 
 [Setup]
 AppId={{6C7D2B4E-4F1A-4A8E-9E2B-7D0D0C0C1A11}
 AppName=DockDock
-AppVersion=0.1.0
+AppVersion={#AppVersion}
 AppPublisher=DockDock
+VersionInfoVersion={#AppVersion}.0
+VersionInfoProductName=DockDock
+VersionInfoProductVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\DockDock
 DefaultGroupName=DockDock
 DisableProgramGroupPage=yes

@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
-import QtQuick.Effects
 
 Window {
     id: win
@@ -60,21 +59,21 @@ Window {
     // currencyBackend is injected as a QML context property from C++.
     // qmllint disable unqualified
     property var currencyService: typeof currencyBackend !== "undefined" ? currencyBackend : null
-    readonly property bool currencyActive: field.text.length > 0
+    readonly property bool currencyActive: !petSettingsManualOpen && field.text.length > 0
         && currencyService !== null && currencyService.active === true
     // qmllint enable unqualified
 
     // weatherBackend is injected as a QML context property from C++.
     // qmllint disable unqualified
     property var weatherService: typeof weatherBackend !== "undefined" ? weatherBackend : null
-    readonly property bool weatherActive: field.text.length > 0
+    readonly property bool weatherActive: !petSettingsManualOpen && field.text.length > 0
         && weatherService !== null && weatherService.active === true
     // qmllint enable unqualified
 
     // marketBackend is injected as a QML context property from C++.
     // qmllint disable unqualified
     property var marketService: typeof marketBackend !== "undefined" ? marketBackend : null
-    readonly property bool marketActive: field.text.length > 0
+    readonly property bool marketActive: !petSettingsManualOpen && field.text.length > 0
         && !calcActive && !currencyActive && !weatherActive
         && marketService !== null && marketService.active === true
     // qmllint enable unqualified
@@ -104,7 +103,7 @@ Window {
     property var webSearchService: typeof webSearchBackend !== "undefined" ? webSearchBackend : null
     // qmllint enable unqualified
 
-    readonly property bool welcomeActive: profileService !== null
+    readonly property bool welcomeActive: !petSettingsManualOpen && profileService !== null
         && profileService.needsOnboarding === true && !expanded
 
     // Top matches for the current query, or an empty list when appSearchBackend is unavailable.
@@ -356,18 +355,20 @@ Window {
 
     Component.onCompleted: win.syncCurrencyQuery()
 
+    function handleDismiss() {
+        if (petSettingsActive && closePetSettings())
+            return
+        if (currencyActive && currencyPane.closePicker())
+            return
+        if (weatherActive && weatherPane.closeOverlay())
+            return
+        closeBar()
+    }
+
     Shortcut {
         sequence: "Escape"
         enabled: win.visible
-        onActivated: {
-            if (win.petSettingsActive && win.closePetSettings())
-                return
-            if (win.currencyActive && currencyPane.closePicker())
-                return
-            if (win.weatherActive && weatherPane.closeOverlay())
-                return
-            win.closeBar()
-        }
+        onActivated: win.handleDismiss()
     }
 
     ParallelAnimation {
@@ -448,12 +449,39 @@ Window {
             y: -12
         }
 
-        RectangularShadow {
+        // Pure QtQuick layered soft drop shadow (Qt 6.4+ compatible, GPU batched).
+        Item {
             anchors.fill: panel
-            radius: panel.radius
-            blur: 18
-            offset: Qt.vector2d(0, 4)
-            color: "#66000000"
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: -12
+                anchors.rightMargin: -12
+                anchors.topMargin: -6
+                anchors.bottomMargin: -18
+                radius: panel.radius + 12
+                color: "#16000000"
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: -7
+                anchors.rightMargin: -7
+                anchors.topMargin: -3
+                anchors.bottomMargin: -11
+                radius: panel.radius + 7
+                color: "#22000000"
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: -3
+                anchors.rightMargin: -3
+                anchors.topMargin: -1
+                anchors.bottomMargin: -5
+                radius: panel.radius + 3
+                color: "#2e000000"
+            }
         }
 
         PetCompanion {
@@ -517,7 +545,7 @@ Window {
                     ? String(win.profileService.placeholderText)
                     : qsTr("Nasıl yardımcı olabilirim?")
                 locked: currencyPane.pickerOpen || weatherPane.overlayOpen || win.welcomeActive
-                onDismissed: win.closeBar()
+                onDismissed: win.handleDismiss()
                 onSubmitted: win.activateSelection()
                 onMoveRequested: function(delta) { win.moveSelection(delta) }
             }

@@ -136,6 +136,22 @@ Item {
         return left + (right - left) * index / (count - 1)
     }
 
+    function chartY(value) {
+        var top = 8
+        var bottom = Math.max(top + 2, chartCanvas.height - 10)
+        var minV = chartMin
+        var maxV = chartMax
+        if (!(maxV > minV)) {
+            const pad = Math.max(Math.abs(minV) * 0.01, 0.0001)
+            minV = minV - pad
+            maxV = maxV + pad
+        }
+        var span = maxV - minV
+        if (span <= 0)
+            span = 1
+        return top + (bottom - top) * (1 - (value - minV) / span)
+    }
+
     onCurrentQueryChanged: {
         feedbackTimer.stop()
         copied = false
@@ -635,13 +651,11 @@ Item {
             property var chartPoints: root.points
             property real chartMinValue: root.chartMin
             property real chartMaxValue: root.chartMax
-            property int hoveredIndex: root.hoverIndex
             property bool chartPositive: root.periodPositive
 
             onChartPointsChanged: requestPaint()
             onChartMinValueChanged: requestPaint()
             onChartMaxValueChanged: requestPaint()
-            onHoveredIndexChanged: requestPaint()
             onChartPositiveChanged: requestPaint()
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
@@ -748,22 +762,6 @@ Item {
                 ctx.arc(lastX, lastY, 3.2, 0, Math.PI * 2)
                 ctx.fillStyle = positive ? "#c9f7d8" : "#ffd4d9"
                 ctx.fill()
-
-                // Hover cursor
-                if (hoveredIndex >= 0 && hoveredIndex < pts.length) {
-                    const hx = xFor(hoveredIndex)
-                    const hy = yFor(Number(pts[hoveredIndex].price))
-                    ctx.beginPath()
-                    ctx.moveTo(hx, top)
-                    ctx.lineTo(hx, bottom)
-                    ctx.strokeStyle = "rgba(255,255,255,0.38)"
-                    ctx.lineWidth = 1
-                    ctx.stroke()
-                    ctx.beginPath()
-                    ctx.arc(hx, hy, 3.6, 0, Math.PI * 2)
-                    ctx.fillStyle = "#ffffff"
-                    ctx.fill()
-                }
             }
         }
 
@@ -828,6 +826,29 @@ Item {
             }
 
             onExited: root.hoverIndex = -1
+        }
+
+        Rectangle {
+            id: hoverLine
+            visible: hoverTip.visible
+            x: visible ? Math.round(root.chartX(root.hoverIndex)) : 0
+            y: 8
+            width: 1
+            height: Math.max(0, chartCanvas.height - 18)
+            color: "#61ffffff"
+            z: 2
+        }
+
+        Rectangle {
+            id: hoverDot
+            visible: hoverTip.visible
+            width: 8
+            height: 8
+            radius: 4
+            color: "#ffffff"
+            x: visible ? root.chartX(root.hoverIndex) - 4 : 0
+            y: visible && hoverTip.point ? root.chartY(Number(hoverTip.point.price)) - 4 : 0
+            z: 2
         }
 
         Rectangle {

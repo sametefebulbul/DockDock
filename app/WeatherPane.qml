@@ -8,6 +8,7 @@ Item {
     property bool copied: false
     property bool searchOpen: false
     property bool permissionDismissed: false
+    property int selectedCityIndex: 0
 
     readonly property bool ready: service !== null && service !== undefined
     readonly property bool active: ready && service.active === true
@@ -66,10 +67,27 @@ Item {
     function openSearch() {
         permissionDismissed = false
         searchOpen = true
+        selectedCityIndex = 0
         if (ready)
             service.searchCities("")
         cityInput.text = ""
         focusSearchLater()
+    }
+
+    function moveCitySelection(delta) {
+        var count = searchResults.length
+        if (count <= 0)
+            return
+        selectedCityIndex = (selectedCityIndex + delta + count) % count
+    }
+
+    function acceptCitySearch() {
+        if (searchResults.length > 0) {
+            const idx = Math.max(0, Math.min(searchResults.length - 1, selectedCityIndex))
+            selectSearchResult(idx)
+            return
+        }
+        runCitySearch()
     }
 
     function closeSearch() {
@@ -154,12 +172,19 @@ Item {
 
         function onActiveChanged() {
             if (!root.active) {
+                feedbackTimer.stop()
+                root.copied = false
                 root.searchOpen = false
                 root.permissionDismissed = false
+                root.selectedCityIndex = 0
             } else if (root.manualNeedsLocation) {
                 root.searchOpen = true
                 root.focusSearchLater()
             }
+        }
+
+        function onSearchChanged() {
+            root.selectedCityIndex = 0
         }
 
         function onLocationModeChanged() {
@@ -941,7 +966,7 @@ Item {
                     Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Şehri elle seç")
+                    Accessible.name: qsTr("Elle konum seç")
                     Accessible.onPressAction: {
                         if (root.ready)
                             root.service.declineLiveLocation()
@@ -1159,8 +1184,17 @@ Item {
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Şehir ara")
 
+                    Keys.onUpPressed: function(event) {
+                        root.moveCitySelection(-1)
+                        event.accepted = true
+                    }
+                    Keys.onDownPressed: function(event) {
+                        root.moveCitySelection(1)
+                        event.accepted = true
+                    }
+
                     onTextEdited: root.runCitySearch()
-                    onAccepted: root.runCitySearch()
+                    onAccepted: root.acceptCitySearch()
                 }
 
                 FontMetrics {
@@ -1175,7 +1209,7 @@ Item {
                     anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     visible: cityInput.text.length === 0 && cityInput.preeditText.length === 0
-                    text: qsTr("Şehir adı yazın…")
+                    text: qsTr("Şehir adı yaz…")
                     color: "#8a93a8"
                     font: cityInput.font
                     elide: Text.ElideRight
@@ -1202,12 +1236,13 @@ Item {
                     id: cityRow
                     required property int index
                     required property var modelData
+                    readonly property bool highlighted: cityMouse.containsMouse || cityRow.index === root.selectedCityIndex
                     width: searchList.width
                     height: 32
                     radius: 9
-                    color: cityMouse.containsMouse ? "#2b9fb4ff" : "#0dffffff"
+                    color: highlighted ? "#2b9fb4ff" : "#0dffffff"
                     border.width: 1
-                    border.color: cityMouse.containsMouse ? "#66aab8ff" : "#22ffffff"
+                    border.color: highlighted ? "#66aab8ff" : "#22ffffff"
 
                     Behavior on color { ColorAnimation { duration: 90 } }
 
@@ -1243,6 +1278,7 @@ Item {
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton
                         cursorShape: Qt.PointingHandCursor
+                        onEntered: root.selectedCityIndex = cityRow.index
                         onClicked: root.selectSearchResult(cityRow.index)
                     }
                 }
@@ -1258,7 +1294,7 @@ Item {
                     if (root.searchError.length > 0)
                         return root.searchError
                     if (cityInput.text.trim().length < 2)
-                        return qsTr("Şehir adı yazın")
+                        return qsTr("Şehir adı yaz")
                     return qsTr("Şehir bulunamadı")
                 }
                 color: root.searchError.length > 0 && !root.searchLoading ? "#d9a6ad" : "#8f9ab0"

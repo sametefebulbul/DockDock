@@ -99,7 +99,14 @@ QString UserProfileService::sanitizeName(const QString &raw)
             cleaned.append(ch);
         }
     }
-    return cleaned.simplified().left(MaxNameLength).trimmed();
+    QString result = cleaned.simplified();
+    if (result.size() > MaxNameLength) {
+        qsizetype cut = MaxNameLength;
+        if (cut > 0 && result.at(cut - 1).isHighSurrogate())
+            --cut;
+        result.truncate(cut);
+    }
+    return result.trimmed();
 }
 
 QString UserProfileService::configDirectory() const

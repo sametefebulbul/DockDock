@@ -262,6 +262,17 @@ void TestSearch::unrelatedQueriesDoNotFuzzyMatchLocalApps()
                                 QStringLiteral("My Cool App With Spaces")));
     QVERIFY(containsNamedResult(search.search(QStringLiteral("Spaces")),
                                 QStringLiteral("My Cool App With Spaces")));
+
+    // Turkish diacritics/case folding: ASCII query matches Turkish-titled apps.
+    const QString trPath = m_applicationsDir + QStringLiteral("/İstanbul Tüpraş.AppImage");
+    QVERIFY(writeScript(trPath, QStringLiteral("#!/bin/sh\nexit 0\n"), true));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        containsNamedResult(search.search(QStringLiteral("istanbul")),
+                            QStringLiteral("İstanbul Tüpraş")),
+        2000);
+    QVERIFY(containsNamedResult(search.search(QStringLiteral("tupras")),
+                                QStringLiteral("İstanbul Tüpraş")));
+    QVERIFY(QFile::remove(trPath));
 }
 
 int main(int argc, char **argv)

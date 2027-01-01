@@ -699,13 +699,14 @@ MarketService::~MarketService()
 
 QStringList MarketService::supportedRanges()
 {
-    return {
+    static const QStringList ranges = {
         QStringLiteral("1G"),
         QStringLiteral("1H"),
         QStringLiteral("1A"),
         QStringLiteral("3A"),
         QStringLiteral("1Y"),
     };
+    return ranges;
 }
 
 bool MarketService::parsePositiveNumber(const QString &rawToken, double &out)
@@ -2053,9 +2054,12 @@ void MarketService::setQuery(const QString &query)
     if (displayChangedNow)
         emit displayCurrencyChanged();
 
+    const bool chartMatches = !assetChanged && m_hasChart
+        && m_chartKey == (m_yahooSymbol + QLatin1Char(':') + m_range);
     requestChart(false);
     requestUsdTry(false);
-    rebuildHistoryAndChanges();
+    if (!chartMatches || displayChangedNow)
+        rebuildHistoryAndChanges();
     emit dataChanged();
 }
 

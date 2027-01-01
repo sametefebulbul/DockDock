@@ -31,6 +31,10 @@
 #include <algorithm>
 #include <cmath>
 
+#ifndef DOCKDOCK_VERSION
+#define DOCKDOCK_VERSION "0.1.0"
+#endif
+
 namespace
 {
 constexpr int ForecastTtlSeconds = 15 * 60;
@@ -76,8 +80,8 @@ QVector<RawToken> tokenizeQuery(const QString &input)
     if (trimmed.isEmpty())
         return tokens;
 
-    const QStringList parts = trimmed.split(QRegularExpression(QStringLiteral("\\s+")),
-                                            Qt::SkipEmptyParts);
+    static const QRegularExpression whitespace(QStringLiteral("\\s+"));
+    const QStringList parts = trimmed.split(whitespace, Qt::SkipEmptyParts);
     for (QString part : parts) {
         while (!part.isEmpty() && isTrimPunctuation(part.front()))
             part.remove(0, 1);
@@ -996,8 +1000,6 @@ QString WeatherService::locationLabel() const
 {
     if (m_active && !m_viewDetail.isEmpty())
         return m_viewDetail;
-    if (!m_viewDetail.isEmpty())
-        return m_viewDetail;
     if (m_configMode == QStringLiteral("manual") && !m_configName.isEmpty())
         return formatLocationLabel(m_configName, m_configAdmin1, m_configCountry);
     if (m_configMode == QStringLiteral("live") && m_configHasCoords)
@@ -1150,6 +1152,8 @@ void WeatherService::applyConfigToView()
                 m_configLatitude,
                 m_configLongitude);
     } else {
+        m_viewName.clear();
+        m_viewDetail.clear();
         m_viewHasCoords = false;
         m_viewLatitude = 0.0;
         m_viewLongitude = 0.0;
@@ -1167,6 +1171,11 @@ void WeatherService::setQuery(const QString &query)
     const ParsedQuery parsed = parseQuery(query);
     if (!parsed.valid) {
         clearActiveState();
+        return;
+    }
+    if (m_active && m_cityQuery == parsed.hasCity
+        && (!parsed.hasCity
+            || normalizeWord(m_cityQueryText) == normalizeWord(parsed.city))) {
         return;
     }
     applyParsedQuery(parsed);
@@ -1201,6 +1210,8 @@ void WeatherService::applyParsedQuery(const ParsedQuery &parsed, bool force)
     if (parsed.hasCity) {
         // Explicit city queries never overwrite the saved location and never
         // wait for a location permission decision.
+        m_viewName.clear();
+        m_viewDetail.clear();
         m_viewHasCoords = false;
         clearForecast();
         setLoading(true);
@@ -1260,6 +1271,9 @@ void WeatherService::clearActiveState()
     m_active = false;
     m_cityQuery = false;
     m_cityQueryText.clear();
+    m_viewName.clear();
+    m_viewDetail.clear();
+    m_viewHasCoords = false;
     m_locationError.clear();
     setLoading(false);
     clearForecast();
@@ -1286,7 +1300,9 @@ void WeatherService::refresh()
 void WeatherService::acceptLiveLocation()
 {
     ensureConfigLoaded();
+    cancelCityGeocode();
     cancelLivePositionRequest();
+    setError(QString());
 
     m_configMode = QStringLiteral("live");
     m_configName.clear();
@@ -1312,7 +1328,10 @@ void WeatherService::acceptLiveLocation()
 void WeatherService::declineLiveLocation()
 {
     ensureConfigLoaded();
+    cancelCityGeocode();
+    cancelForecastRequest();
     cancelLivePositionRequest();
+    setError(QString());
 
     m_configMode = QStringLiteral("manual");
     m_configName.clear();
@@ -1373,7 +1392,9 @@ void WeatherService::setManualLocation(const QString &name,
         return;
     }
     ensureConfigLoaded();
+    cancelCityGeocode();
     cancelLivePositionRequest();
+    setError(QString());
 
     m_configMode = QStringLiteral("manual");
     m_configName = trimmedName;
@@ -1448,6 +1469,17 @@ void WeatherService::startCityGeocode(const QString &city, bool force)
     }
 
     if (!m_networkEnabled) {
+        QVector<GeocodeResult> stale;
+        QDateTime savedAt;
+        if (loadGeocodeFromDisk(key, stale, savedAt) && !stale.isEmpty()) {
+            const GeocodeResult result = stale.first();
+            const QString detail =
+                formatLocationLabel(result.name, result.admin1, result.country);
+            setView(result.name, detail.isEmpty() ? result.name : detail,
+                    result.latitude, result.longitude);
+            requestForecast(result.latitude, result.longitude, false);
+            return;
+        }
         setLoading(false);
         setError(QStringLiteral("Şehir bulunamadı: %1").arg(trimmed));
         emit dataChanged();
@@ -1458,7 +1490,7 @@ void WeatherService::startCityGeocode(const QString &city, bool force)
     const quint64 seq = ++m_cityGeoSeq;
     QNetworkRequest request{QUrl(geocodingUrl(trimmed))};
     request.setTransferTimeout(NetworkTimeoutMs);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DockDock/0.1"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DockDock/" DOCKDOCK_VERSION));
     QNetworkReply *reply = m_network.get(request);
     m_cityGeoReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, seq, key, trimmed]() {
@@ -1653,7 +1685,7 @@ void WeatherService::startForecastRequest(double latitude, double longitude)
 
     QNetworkRequest request{QUrl(forecastUrl(latitude, longitude))};
     request.setTransferTimeout(NetworkTimeoutMs);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DockDock/0.1"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DockDock/" DOCKDOCK_VERSION));
     QNetworkReply *reply = m_network.get(request);
     m_forecastReply = reply;
     connect(reply, &QNetworkReply::finished, this,
@@ -2019,7 +2051,7 @@ void WeatherService::performCitySearch(const QString &query)
     const quint64 seq = ++m_searchSeq;
     QNetworkRequest request{QUrl(geocodingUrl(trimmed))};
     request.setTransferTimeout(NetworkTimeoutMs);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DockDock/0.1"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DockDock/" DOCKDOCK_VERSION));
     QNetworkReply *reply = m_network.get(request);
     m_searchReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, seq, key, trimmed]() {

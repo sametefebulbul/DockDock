@@ -21,6 +21,7 @@ if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 if (-not $SkipTests) {
     Write-Host "== Running tests =="
     $env:QT_QPA_PLATFORM = "offscreen"
+    $env:QT_ASSUME_STDERR_HAS_CONSOLE = "1"
     & ctest --test-dir $BuildDir --output-on-failure
     if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 }
@@ -34,11 +35,16 @@ if (-not (Test-Path $exe)) {
     $exe = $found.FullName
 }
 
+if (-not $SkipTests) {
+    $env:QT_QPA_PLATFORM = "offscreen"
+    & $exe --check-qml
+    if ($LASTEXITCODE -ne 0) { throw "QML smoke check failed" }
+}
+
 if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 Copy-Item -Force $exe (Join-Path $StageDir "dockdock.exe")
-Copy-Item -Force (Join-Path $Root "packaging\assets\dockdock.ico") (Join-Path $StageDir "dockdock.ico")
 
 $windeployqt = $null
 if ($QtBinDir -ne "" -and (Test-Path (Join-Path $QtBinDir "windeployqt.exe"))) {

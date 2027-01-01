@@ -21,6 +21,10 @@
 #include <algorithm>
 #include <cmath>
 
+#ifndef DOCKDOCK_VERSION
+#define DOCKDOCK_VERSION "0.1.0"
+#endif
+
 namespace
 {
 constexpr int LatestTtlSeconds = 10 * 60;
@@ -36,10 +40,42 @@ struct Token
 
 QString normalizeWord(const QString &word)
 {
-    QString normalized = word.trimmed();
-    normalized.replace(QChar(0x0130) /* İ */, QLatin1Char('i'));
-    normalized.remove(QChar(0x0307) /* combining dot above */);
-    return normalized.toLower();
+    QString normalized;
+    normalized.reserve(word.size());
+    for (const QChar ch : word.trimmed()) {
+        switch (ch.unicode()) {
+        case 0x0130: // İ
+        case 0x0131: // ı
+            normalized.append(QLatin1Char('i'));
+            break;
+        case 0x011E: // Ğ
+        case 0x011F: // ğ
+            normalized.append(QLatin1Char('g'));
+            break;
+        case 0x00DC: // Ü
+        case 0x00FC: // ü
+            normalized.append(QLatin1Char('u'));
+            break;
+        case 0x015E: // Ş
+        case 0x015F: // ş
+            normalized.append(QLatin1Char('s'));
+            break;
+        case 0x00D6: // Ö
+        case 0x00F6: // ö
+            normalized.append(QLatin1Char('o'));
+            break;
+        case 0x00C7: // Ç
+        case 0x00E7: // ç
+            normalized.append(QLatin1Char('c'));
+            break;
+        case 0x0307: // combining dot above
+            break;
+        default:
+            normalized.append(ch.toLower());
+            break;
+        }
+    }
+    return normalized;
 }
 
 bool isTurkishOrAsciiLetter(QChar ch)
@@ -59,7 +95,6 @@ QString currencyForAlias(const QString &raw)
     static const QHash<QString, QString> aliases = {
         {QStringLiteral("$"), QStringLiteral("USD")},
         {QStringLiteral("dolar"), QStringLiteral("USD")},
-        {QStringLiteral("doları"), QStringLiteral("USD")},
         {QStringLiteral("dolari"), QStringLiteral("USD")},
         {QStringLiteral("dollar"), QStringLiteral("USD")},
         {QStringLiteral("euro"), QStringLiteral("EUR")},
@@ -72,7 +107,6 @@ QString currencyForAlias(const QString &raw)
         {QStringLiteral("£"), QStringLiteral("GBP")},
         {QStringLiteral("frank"), QStringLiteral("CHF")},
         {QStringLiteral("frang"), QStringLiteral("CHF")},
-        {QStringLiteral("frangı"), QStringLiteral("CHF")},
         {QStringLiteral("frangi"), QStringLiteral("CHF")},
         {QStringLiteral("franc"), QStringLiteral("CHF")},
         {QStringLiteral("yen"), QStringLiteral("JPY")},
@@ -80,47 +114,27 @@ QString currencyForAlias(const QString &raw)
         {QStringLiteral("¥"), QStringLiteral("JPY")},
         {QStringLiteral("tl"), QStringLiteral("TRY")},
         {QStringLiteral("lira"), QStringLiteral("TRY")},
-        {QStringLiteral("lirası"), QStringLiteral("TRY")},
         {QStringLiteral("lirasi"), QStringLiteral("TRY")},
         {QStringLiteral("₺"), QStringLiteral("TRY")},
-        {QStringLiteral("yuanı"), QStringLiteral("CNY")},
         {QStringLiteral("yuani"), QStringLiteral("CNY")},
 
         // Multi-word Turkish / English names. Longest phrase wins in parseQuery().
-        {QStringLiteral("türk lirası"), QStringLiteral("TRY")},
         {QStringLiteral("turk lirasi"), QStringLiteral("TRY")},
-        {QStringLiteral("amerikan doları"), QStringLiteral("USD")},
         {QStringLiteral("amerikan dolari"), QStringLiteral("USD")},
-        {QStringLiteral("abd doları"), QStringLiteral("USD")},
         {QStringLiteral("abd dolari"), QStringLiteral("USD")},
-        {QStringLiteral("kanada doları"), QStringLiteral("CAD")},
         {QStringLiteral("kanada dolari"), QStringLiteral("CAD")},
-        {QStringLiteral("avustralya doları"), QStringLiteral("AUD")},
         {QStringLiteral("avustralya dolari"), QStringLiteral("AUD")},
-        {QStringLiteral("yeni zelanda doları"), QStringLiteral("NZD")},
         {QStringLiteral("yeni zelanda dolari"), QStringLiteral("NZD")},
-        {QStringLiteral("hong kong doları"), QStringLiteral("HKD")},
         {QStringLiteral("hong kong dolari"), QStringLiteral("HKD")},
-        {QStringLiteral("singapur doları"), QStringLiteral("SGD")},
         {QStringLiteral("singapur dolari"), QStringLiteral("SGD")},
-        {QStringLiteral("isviçre frangı"), QStringLiteral("CHF")},
-        {QStringLiteral("isviçre frangi"), QStringLiteral("CHF")},
-        {QStringLiteral("isvicre frangı"), QStringLiteral("CHF")},
         {QStringLiteral("isvicre frangi"), QStringLiteral("CHF")},
         {QStringLiteral("ingiliz sterlini"), QStringLiteral("GBP")},
         {QStringLiteral("japon yeni"), QStringLiteral("JPY")},
-        {QStringLiteral("çin yuanı"), QStringLiteral("CNY")},
-        {QStringLiteral("çin yuani"), QStringLiteral("CNY")},
-        {QStringLiteral("cin yuanı"), QStringLiteral("CNY")},
         {QStringLiteral("cin yuani"), QStringLiteral("CNY")},
-        {QStringLiteral("güney kore wonu"), QStringLiteral("KRW")},
         {QStringLiteral("guney kore wonu"), QStringLiteral("KRW")},
-        {QStringLiteral("isveç kronu"), QStringLiteral("SEK")},
         {QStringLiteral("isvec kronu"), QStringLiteral("SEK")},
-        {QStringLiteral("norveç kronu"), QStringLiteral("NOK")},
         {QStringLiteral("norvec kronu"), QStringLiteral("NOK")},
         {QStringLiteral("danimarka kronu"), QStringLiteral("DKK")},
-        {QStringLiteral("çek korunası"), QStringLiteral("CZK")},
         {QStringLiteral("cek korunasi"), QStringLiteral("CZK")},
         {QStringLiteral("polonya zlotisi"), QStringLiteral("PLN")},
         {QStringLiteral("brezilya reali"), QStringLiteral("BRL")},
@@ -154,7 +168,6 @@ bool isNeutralWord(const QString &raw)
 {
     const QString word = normalizeWord(raw);
     static const QSet<QString> neutral = {
-        QStringLiteral("kaç"),
         QStringLiteral("kac"),
         QStringLiteral("kuru"),
         QStringLiteral("kur"),
@@ -166,9 +179,8 @@ bool isNeutralWord(const QString &raw)
         QStringLiteral("kadar"),
         QStringLiteral("nedir"),
         QStringLiteral("cinsi"),
-        QStringLiteral("döviz"),
+        QStringLiteral("doviz"),
         QStringLiteral("donustur"),
-        QStringLiteral("dönüştür"),
     };
     return neutral.contains(word);
 }
@@ -292,7 +304,7 @@ CurrencyService::~CurrencyService()
 QStringList CurrencyService::supportedCurrencies()
 {
     // Most frequently used currencies first, followed by remaining ECB currencies.
-    return {
+    static const QStringList currencies = {
         QStringLiteral("TRY"), QStringLiteral("USD"), QStringLiteral("EUR"),
         QStringLiteral("GBP"), QStringLiteral("CHF"),
         QStringLiteral("JPY"), QStringLiteral("CAD"), QStringLiteral("AUD"),
@@ -306,12 +318,14 @@ QStringList CurrencyService::supportedCurrencies()
         QStringLiteral("MYR"), QStringLiteral("PHP"), QStringLiteral("THB"),
         QStringLiteral("ZAR"), QStringLiteral("ISK"),
     };
+    return currencies;
 }
 
 QStringList CurrencyService::supportedRanges()
 {
-    return {QStringLiteral("1H"), QStringLiteral("1A"),
-            QStringLiteral("3A"), QStringLiteral("1Y")};
+    static const QStringList ranges = {QStringLiteral("1H"), QStringLiteral("1A"),
+                                       QStringLiteral("3A"), QStringLiteral("1Y")};
+    return ranges;
 }
 
 bool CurrencyService::parsePositiveNumber(const QString &rawToken, double &out)
@@ -897,7 +911,7 @@ QString CurrencyService::updatedText() const
     if (!m_active)
         return QString();
     if (m_from == m_to)
-        return QStringLiteral("ECB · %1").arg(formatDateLabel(QDate::currentDate(), false));
+        return QString();
     if (!m_hasRates) {
         if (m_loading)
             return QStringLiteral("Kur alınıyor…");
@@ -932,10 +946,9 @@ QString CurrencyService::historyChangeText() const
         return QString();
     const double value = m_historyChangePercent;
     const QString formatted = formatNumber(std::fabs(value), 2);
-    return QStringLiteral("%1%2%3")
+    return QStringLiteral("%1%%2")
         .arg(value >= 0.0 ? QStringLiteral("+") : QStringLiteral("-"),
-             formatted,
-             QStringLiteral("%"));
+             formatted);
 }
 
 void CurrencyService::setNetworkEnabled(bool enabled)
@@ -1403,7 +1416,7 @@ void CurrencyService::startLatestRequest()
 
     QNetworkRequest request{QUrl(QStringLiteral("https://api.frankfurter.dev/v1/latest?base=EUR"))};
     request.setTransferTimeout(NetworkTimeoutMs);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DockDock/0.1"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DockDock/" DOCKDOCK_VERSION));
 
     QNetworkReply *reply = m_network.get(request);
     m_latestReply = reply;
@@ -1675,7 +1688,7 @@ void CurrencyService::startHistoryRequest(const QString &from,
 
     QNetworkRequest request{QUrl(url)};
     request.setTransferTimeout(NetworkTimeoutMs);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DockDock/0.1"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DockDock/" DOCKDOCK_VERSION));
 
     QNetworkReply *reply = m_network.get(request);
     m_historyReply = reply;

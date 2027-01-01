@@ -60,7 +60,18 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QT_ASSUME_STDERR_HAS_CONSOLE: "1"
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          $ErrorActionPreference = "Stop"
+          ctest --test-dir build --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw "CTest failed" }
+          $exe = Join-Path $PWD "build\app\dockdock.exe"
+          if (-not (Test-Path $exe)) {
+            $exe = (Get-ChildItem -Path build -Recurse -Filter dockdock.exe |
+              Where-Object { $_.FullName -notmatch "CMakeFiles" } |
+              Select-Object -First 1).FullName
+          }
+          & $exe --check-qml
+          if ($LASTEXITCODE -ne 0) { throw "QML smoke check failed" }
 
       - name: Stage, deploy and package
         shell: pwsh
@@ -77,7 +88,6 @@ jobs:
             $exe = $found.FullName
           }
           Copy-Item -Force $exe (Join-Path $stage "dockdock.exe")
-          Copy-Item -Force "packaging\assets\dockdock.ico" (Join-Path $stage "dockdock.ico")
 
           $windeployqt = (Get-Command windeployqt.exe).Source
           & $windeployqt --qmldir app --release --no-translations (Join-Path $stage "dockdock.exe")
@@ -125,7 +135,9 @@ jobs:
       - name: Test
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          ctest --test-dir build --output-on-failure
+          ./build/app/dockdock --check-qml
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -140,11 +152,19 @@ jobs:
           name: DockDock-Windows
           path: dist
 
+      - name: Generate SHA-256 checksums
+        run: |
+          (cd dist && sha256sum DockDock-Setup.exe DockDock-Windows-Portable.zip > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ github.ref_name }}" \
+            --repo "${{ github.repository }}" \
+            --title "DockDock ${{ github.ref_name }}" \
             dist/DockDock-Setup.exe \
             dist/DockDock-Windows-Portable.zip \
+            dist/SHA256SUMS.txt \
             --generate-notes

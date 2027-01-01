@@ -69,7 +69,43 @@ struct Candidate {
 
 QString normalized(const QString &text)
 {
-    return text.normalized(QString::NormalizationForm_C).toCaseFolded().simplified();
+    const QString composed = text.normalized(QString::NormalizationForm_C);
+    QString folded;
+    folded.reserve(composed.size());
+    for (const QChar ch : composed) {
+        switch (ch.unicode()) {
+        case 0x0130: // İ
+        case 0x0131: // ı
+            folded.append(QLatin1Char('i'));
+            break;
+        case 0x011E: // Ğ
+        case 0x011F: // ğ
+            folded.append(QLatin1Char('g'));
+            break;
+        case 0x00DC: // Ü
+        case 0x00FC: // ü
+            folded.append(QLatin1Char('u'));
+            break;
+        case 0x015E: // Ş
+        case 0x015F: // ş
+            folded.append(QLatin1Char('s'));
+            break;
+        case 0x00D6: // Ö
+        case 0x00F6: // ö
+            folded.append(QLatin1Char('o'));
+            break;
+        case 0x00C7: // Ç
+        case 0x00E7: // ç
+            folded.append(QLatin1Char('c'));
+            break;
+        case 0x0307: // combining dot above
+            break;
+        default:
+            folded.append(ch);
+            break;
+        }
+    }
+    return folded.toCaseFolded().simplified();
 }
 
 QStringList splitWords(const QString &text)
@@ -659,7 +695,9 @@ QImage resolveDesktopIconImageUncached(const QString &value)
         }
     }
 
+    bool checkedPixmap = false;
     if (looksLikeFile || hasSlash) {
+        checkedPixmap = true;
         const QString pixmap = findPixmapFile(value);
         if (!pixmap.isEmpty()) {
             const QImage image = loadIconFile(pixmap);
@@ -677,9 +715,11 @@ QImage resolveDesktopIconImageUncached(const QString &value)
         }
     }
 
-    const QString pixmapFile = findPixmapFile(value);
-    if (!pixmapFile.isEmpty()) {
-        return loadIconFile(pixmapFile);
+    if (!checkedPixmap) {
+        const QString pixmapFile = findPixmapFile(value);
+        if (!pixmapFile.isEmpty()) {
+            return loadIconFile(pixmapFile);
+        }
     }
     return {};
 }
@@ -715,6 +755,13 @@ QImage resolveDesktopIconImage(const QString &iconValue)
     return image;
 }
 
+void clearDesktopIconCache()
+{
+    QMutexLocker locker(&desktopIconCacheMutex());
+    desktopIconCache().clear();
+    desktopIconCacheOrder().clear();
+}
+
 } // namespace
 
 AppSearch::AppSearch(QObject *parent)
@@ -737,6 +784,7 @@ void AppSearch::invalidateIndex()
     m_indexReady = false;
     m_index.clear();
     m_iconCache.clear();
+    clearDesktopIconCache();
 }
 
 void AppSearch::refreshWatchers(const QStringList &roots)
@@ -884,6 +932,7 @@ void AppSearch::rebuildIndex()
             ? storageId
             : service->desktopEntryName().trimmed();
         entry.normalizedTargetStem = desktopStem(stemSource);
+        entry.normalizedTargetStemWords = splitWords(entry.normalizedTargetStem);
         const QStringList keywords = service->keywords();
         for (const QString &keyword : keywords) {
             const QString normalizedKeyword = normalized(keyword);
@@ -892,6 +941,10 @@ void AppSearch::rebuildIndex()
             }
         }
         entry.normalizedKeywords.removeDuplicates();
+        entry.normalizedKeywordWords.reserve(entry.normalizedKeywords.size());
+        for (const QString &keyword : entry.normalizedKeywords) {
+            entry.normalizedKeywordWords.append(splitWords(keyword));
+        }
         m_index.append(entry);
     }
 #endif
@@ -943,23 +996,13 @@ void AppSearch::ensureIndex()
         || m_indexXdgDataHome != qEnvironmentVariable("XDG_DATA_HOME")
         || m_indexXdgDataDirs != qEnvironmentVariable("XDG_DATA_DIRS");
 
-    const QStringList roots = watchedIndexRoots();
     if (!stale) {
-        if (m_dirStamps.size() != roots.size()) {
-            stale = true;
-        } else {
-            for (int i = 0; i < roots.size(); ++i) {
-                const DirStamp &previous = m_dirStamps.at(i);
-                if (previous.path != roots.at(i)) {
-                    stale = true;
-                    break;
-                }
-                bool exists = false;
-                const qint64 mtimeNs = directoryStampNs(roots.at(i), &exists);
-                if (previous.exists != exists || previous.mtimeNs != mtimeNs) {
-                    stale = true;
-                    break;
-                }
+        for (const DirStamp &previous : m_dirStamps) {
+            bool exists = false;
+            const qint64 mtimeNs = directoryStampNs(previous.path, &exists);
+            if (previous.exists != exists || previous.mtimeNs != mtimeNs) {
+                stale = true;
+                break;
             }
         }
     }
@@ -1003,12 +1046,14 @@ QVariantList AppSearch::search(const QString &query)
                 best = qMax(best, wordFieldScore(entry.normalizedGenericName, entry.normalizedGenericWords, token, 55));
             }
             if (token.size() >= 3) {
-                for (const QString &keyword : entry.normalizedKeywords) {
-                    best = qMax(best, wordFieldScore(keyword, splitWords(keyword), token, 45));
+                for (qsizetype ki = 0; ki < entry.normalizedKeywords.size(); ++ki) {
+                    best = qMax(best, wordFieldScore(entry.normalizedKeywords.at(ki),
+                                                     entry.normalizedKeywordWords.at(ki),
+                                                     token, 45));
                 }
                 if (!entry.normalizedTargetStem.isEmpty()) {
                     best = qMax(best, wordFieldScore(entry.normalizedTargetStem,
-                                                     splitWords(entry.normalizedTargetStem),
+                                                     entry.normalizedTargetStemWords,
                                                      token, 25));
                 }
             }

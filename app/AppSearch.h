@@ -46,7 +46,9 @@ private:
         QString normalizedGenericName;
         QStringList normalizedGenericWords;
         QString normalizedTargetStem;
+        QStringList normalizedTargetStemWords;
         QStringList normalizedKeywords;
+        QVector<QStringList> normalizedKeywordWords;
     };
 
     struct IconCacheEntry {

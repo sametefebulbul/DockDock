@@ -81,6 +81,7 @@ Item {
         clip: true
         autoScroll: true
         selectByMouse: true
+        enabled: !root.locked
         readOnly: root.locked
 
         cursorDelegate: Rectangle {
@@ -121,7 +122,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: 28
         height: 28
-        visible: input.text.length > 0
+        visible: input.text.length > 0 && !root.locked
+        enabled: !root.locked
         scale: clearMouse.pressed ? 0.9 : 1
         opacity: clearMouse.containsMouse ? 1 : 0.78
 

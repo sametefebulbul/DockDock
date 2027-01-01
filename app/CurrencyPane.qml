@@ -6,7 +6,8 @@ Item {
 
     property var service: null
     property bool copied: false
-    property string pickerKind: ""
+    property string pickerKind: "from"
+    property bool pickerOpen: false
     property int hoverIndex: -1
     readonly property var currencyNames: ({
         "AUD": "A$", "BRL": "Real", "CAD": "C$", "CHF": "Frank",
@@ -20,7 +21,6 @@ Item {
     })
 
     readonly property bool ready: service !== null && service !== undefined
-    readonly property bool pickerOpen: pickerKind.length > 0
     readonly property string amountDisplay: ready && service.amountText !== undefined
         ? String(service.amountText) : ""
     readonly property string currentQuery: ready && service.query !== undefined
@@ -100,13 +100,15 @@ Item {
 
     function openPicker(kind) {
         commitAmount()
+        amountInput.focus = false
         pickerKind = kind
+        pickerOpen = true
     }
 
     function closePicker() {
         if (!pickerOpen)
             return false
-        pickerKind = ""
+        pickerOpen = false
         pickerClosed()
         return true
     }
@@ -120,12 +122,28 @@ Item {
         return left + (right - left) * index / (count - 1)
     }
 
+    function chartY(value) {
+        var top = 8
+        var bottom = Math.max(top + 2, chartCanvas.height - 10)
+        var minV = chartMin
+        var maxV = chartMax
+        if (!(maxV > minV)) {
+            const pad = Math.max(Math.abs(minV) * 0.01, 0.0001)
+            minV = minV - pad
+            maxV = maxV + pad
+        }
+        var span = maxV - minV
+        if (span <= 0)
+            span = 1
+        return top + (bottom - top) * (1 - (value - minV) / span)
+    }
+
     onCurrentQueryChanged: {
         feedbackTimer.stop()
         copied = false
         hoverIndex = -1
-        if (pickerKind.length > 0) {
-            pickerKind = ""
+        if (pickerOpen) {
+            pickerOpen = false
             pickerClosed()
         }
     }
@@ -163,6 +181,7 @@ Item {
     // Result summary
     Item {
         id: resultArea
+        enabled: !root.pickerOpen
         anchors.top: parent.top
         anchors.topMargin: 6
         anchors.left: parent.left
@@ -274,6 +293,7 @@ Item {
     // Controls: amount, source, swap, target
     Item {
         id: controls
+        enabled: !root.pickerOpen
         anchors.top: resultArea.bottom
         anchors.left: parent.left
         anchors.right: parent.right
@@ -342,9 +362,9 @@ Item {
             width: 108
             height: 32
             radius: 9
-            color: fromMouse.containsMouse || root.pickerKind === "from" ? "#2b9fb4ff" : "#12ffffff"
+            color: fromMouse.containsMouse || (root.pickerOpen && root.pickerKind === "from") ? "#2b9fb4ff" : "#12ffffff"
             border.width: 1
-            border.color: root.pickerKind === "from" ? "#66aab8ff" : "#2effffff"
+            border.color: (root.pickerOpen && root.pickerKind === "from") ? "#66aab8ff" : "#2effffff"
             scale: fromMouse.pressed ? 0.96 : 1
             Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
@@ -432,9 +452,9 @@ Item {
             width: 108
             height: 32
             radius: 9
-            color: toMouse.containsMouse || root.pickerKind === "to" ? "#2b9fb4ff" : "#12ffffff"
+            color: toMouse.containsMouse || (root.pickerOpen && root.pickerKind === "to") ? "#2b9fb4ff" : "#12ffffff"
             border.width: 1
-            border.color: root.pickerKind === "to" ? "#66aab8ff" : "#2effffff"
+            border.color: (root.pickerOpen && root.pickerKind === "to") ? "#66aab8ff" : "#2effffff"
             scale: toMouse.pressed ? 0.96 : 1
             Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
 
@@ -513,6 +533,9 @@ Item {
                     color: selected ? "#3b9fb4ff" : (rangeMouse.containsMouse ? "#18ffffff" : "#0dffffff")
                     border.width: 1
                     border.color: selected ? "#6fb8c8ff" : "#22ffffff"
+                    scale: rangeMouse.pressed ? 0.95 : 1
+                    Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
+                    Behavior on color { ColorAnimation { duration: 100 } }
 
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Grafik aralığı: %1").arg(rangePill.modelData)
@@ -576,6 +599,7 @@ Item {
     // Interactive chart
     Item {
         id: chartBox
+        enabled: !root.pickerOpen
         anchors.top: chartHeader.bottom
         anchors.topMargin: 4
         anchors.left: parent.left
@@ -593,12 +617,10 @@ Item {
             property var chartPoints: root.points
             property real chartMinValue: root.chartMin
             property real chartMaxValue: root.chartMax
-            property int hoveredIndex: root.hoverIndex
 
             onChartPointsChanged: requestPaint()
             onChartMinValueChanged: requestPaint()
             onChartMaxValueChanged: requestPaint()
-            onHoveredIndexChanged: requestPaint()
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
 
@@ -709,22 +731,6 @@ Item {
                 ctx.arc(lastX, lastY, 3.2, 0, Math.PI * 2)
                 ctx.fillStyle = "#d4e2ff"
                 ctx.fill()
-
-                // Hover cursor
-                if (hoveredIndex >= 0 && hoveredIndex < pts.length) {
-                    const hx = xFor(hoveredIndex)
-                    const hy = yFor(Number(pts[hoveredIndex].rate))
-                    ctx.beginPath()
-                    ctx.moveTo(hx, top)
-                    ctx.lineTo(hx, bottom)
-                    ctx.strokeStyle = "rgba(255,255,255,0.38)"
-                    ctx.lineWidth = 1
-                    ctx.stroke()
-                    ctx.beginPath()
-                    ctx.arc(hx, hy, 3.6, 0, Math.PI * 2)
-                    ctx.fillStyle = "#ffffff"
-                    ctx.fill()
-                }
             }
         }
 
@@ -789,6 +795,29 @@ Item {
             }
 
             onExited: root.hoverIndex = -1
+        }
+
+        Rectangle {
+            id: hoverLine
+            visible: hoverTip.visible
+            x: visible ? Math.round(root.chartX(root.hoverIndex)) : 0
+            y: 8
+            width: 1
+            height: Math.max(0, chartCanvas.height - 18)
+            color: "#61ffffff"
+            z: 2
+        }
+
+        Rectangle {
+            id: hoverDot
+            visible: hoverTip.visible
+            width: 8
+            height: 8
+            radius: 4
+            color: "#ffffff"
+            x: visible ? root.chartX(root.hoverIndex) - 4 : 0
+            y: visible && hoverTip.point ? root.chartY(Number(hoverTip.point.rate)) - 4 : 0
+            z: 2
         }
 
         Rectangle {
@@ -957,6 +986,9 @@ Item {
                         color: selected ? "#3b9fb4ff" : (cellMouse.containsMouse ? "#18ffffff" : "#0dffffff")
                         border.width: 1
                         border.color: selected ? "#6fb8c8ff" : "#22ffffff"
+                        scale: cellMouse.pressed ? 0.95 : 1
+                        Behavior on scale { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
+                        Behavior on color { ColorAnimation { duration: 100 } }
 
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Para birimi: %1").arg(root.currencyLabel(currencyCell.modelData))

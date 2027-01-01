@@ -473,6 +473,13 @@ void TestCurrency::sameCurrencyNoNetwork()
     QVERIFY(service.historyError().isEmpty());
     QVERIFY(fuzzy(service.historyMin(), 1.0));
     QVERIFY(fuzzy(service.historyMax(), 1.0));
+    QVERIFY(service.updatedText().isEmpty());
+
+    const auto trUpper = CurrencyService::parseQuery(QStringLiteral("100 TÜRK LİRASI"));
+    QVERIFY(trUpper.valid);
+    QCOMPARE(trUpper.from, QStringLiteral("TRY"));
+    QCOMPARE(trUpper.to, QStringLiteral("USD"));
+    QVERIFY(fuzzy(trUpper.amount, 100.0));
 }
 
 void TestCurrency::interactiveSetters()
@@ -702,6 +709,7 @@ void TestCurrency::refreshForcesHistoryRefresh()
     service.refresh();
     QVERIFY(service.isHistoryStale());
     QCOMPARE(service.history().size(), 5);
+    QVERIFY(service.historyChangeText().startsWith(QStringLiteral("+%")));
 }
 
 int main(int argc, char **argv)

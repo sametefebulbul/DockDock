@@ -54,9 +54,43 @@ public:
 
     static QString fold(const QString &text)
     {
-        return text.normalized(QString::NormalizationForm_C)
-            .toCaseFolded()
-            .simplified();
+        const QString composed = text.normalized(QString::NormalizationForm_C);
+        QString folded;
+        folded.reserve(composed.size());
+        for (const QChar ch : composed) {
+            switch (ch.unicode()) {
+            case 0x0130: // İ
+            case 0x0131: // ı
+                folded.append(QLatin1Char('i'));
+                break;
+            case 0x011E: // Ğ
+            case 0x011F: // ğ
+                folded.append(QLatin1Char('g'));
+                break;
+            case 0x00DC: // Ü
+            case 0x00FC: // ü
+                folded.append(QLatin1Char('u'));
+                break;
+            case 0x015E: // Ş
+            case 0x015F: // ş
+                folded.append(QLatin1Char('s'));
+                break;
+            case 0x00D6: // Ö
+            case 0x00F6: // ö
+                folded.append(QLatin1Char('o'));
+                break;
+            case 0x00C7: // Ç
+            case 0x00E7: // ç
+                folded.append(QLatin1Char('c'));
+                break;
+            case 0x0307: // combining dot above
+                break;
+            default:
+                folded.append(ch.toLower());
+                break;
+            }
+        }
+        return folded.simplified();
     }
 
     static bool shouldSkipName(const QString &name)
@@ -115,8 +149,8 @@ public:
         name = name.simplified();
         static const QStringList suffixes = {
             QStringLiteral(" - shortcut"),
-            QStringLiteral(" - kısayol"),
-            QStringLiteral(" - kısayolu"),
+            QStringLiteral(" - kisayol"),
+            QStringLiteral(" - kisayolu"),
             QStringLiteral(" (shortcut)"),
         };
         const QString folded = fold(name);
@@ -156,7 +190,8 @@ public:
 
     static bool hasParentTraversal(const QString &path)
     {
-        const QStringList parts = path.split(QRegularExpression(QStringLiteral("[/\\\\]")));
+        static const QRegularExpression separator(QStringLiteral("[/\\\\]"));
+        const QStringList parts = path.split(separator);
         for (const QString &part : parts) {
             if (part == QLatin1String("..")) {
                 return true;

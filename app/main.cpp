@@ -78,26 +78,43 @@ static QRegion roundedRectRegion(int x, int y, int w, int h, int r) {
     return region;
 }
 
+#ifndef DOCKDOCK_VERSION
+#define DOCKDOCK_VERSION "0.1.0"
+#endif
+
 int main(int argc, char** argv) {
-    QGuiApplication app(argc, argv); app.setApplicationName("DockDock"); app.setQuitOnLastWindowClosed(false);
-    const auto args = app.arguments(); bool showAtStart = true;
+    QGuiApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("DockDock"));
+    app.setApplicationVersion(QStringLiteral(DOCKDOCK_VERSION));
+    app.setQuitOnLastWindowClosed(false);
+    const auto args = app.arguments();
+    const bool checkQmlOnly = args.contains(QStringLiteral("--check-qml"));
+    bool showAtStart = true;
+    if (!checkQmlOnly) {
 #ifdef Q_OS_WIN
-    WinPlatform winPlatform;
-    const QString serverName = WinPlatform::defaultServerName();
-    if (!winPlatform.startServer(serverName)) {
-        if (!WinPlatform::notifyExistingInstance(serverName)) {
-            qCritical() << "DockDock: Windows single-instance notify failed";
-            return 1;
-        }
-        return 0;
-    }
+        // Windows single-instance check runs below with winPlatform in main scope.
 #else
 #ifdef DOCKDOCK_DBUS
-    showAtStart = args.contains("--show");
+        showAtStart = args.contains("--show");
 #endif
+#endif
+    }
+#ifdef Q_OS_WIN
+    WinPlatform winPlatform;
+    if (!checkQmlOnly) {
+        const QString serverName = WinPlatform::defaultServerName();
+        if (!winPlatform.startServer(serverName)) {
+            if (!WinPlatform::notifyExistingInstance(serverName)) {
+                qCritical() << "DockDock: Windows single-instance notify failed";
+                return 1;
+            }
+            return 0;
+        }
+    }
+#else
     QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation); if (dir.isEmpty()) dir = QDir::tempPath();
     QLockFile lock(QDir(dir).filePath("dockdock.lock"));
-    if (!lock.tryLock()) {
+    if (!checkQmlOnly && !lock.tryLock()) {
 #ifdef DOCKDOCK_DBUS
         if (args.contains("--show")) {
             auto bus = QDBusConnection::sessionBus();
@@ -114,6 +131,19 @@ int main(int argc, char** argv) {
 #endif
         return 0;
     }
+#ifdef DOCKDOCK_DBUS
+    bool pendingDbusShow = false;
+    Bridge bridge;
+    bridge.show = [&pendingDbusShow] { pendingDbusShow = true; };
+    if (!checkQmlOnly) {
+        auto bus = QDBusConnection::sessionBus();
+        if (!bus.registerObject("/Launcher", &bridge, QDBusConnection::ExportAllSlots)
+            || !bus.registerService("org.dockdock.Launcher")) {
+            qCritical() << "DockDock: D-Bus registration failed";
+            return 1;
+        }
+    }
+#endif
 #endif
     AppSearch appSearch;
     Calculator calculator;
@@ -133,6 +163,9 @@ int main(int argc, char** argv) {
     engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider());
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty()) { qCritical() << "DockDock: QML load failed"; return 1; }
+    if (checkQmlOnly) {
+        return 0;
+    }
     QObject* root = engine.rootObjects().first();
     QWindow* win = qobject_cast<QWindow*>(root);
     std::function<void()> updateLayerMargins;
@@ -170,6 +203,23 @@ int main(int argc, char** argv) {
             const int h = qRound(root->property("panelHeight").toReal());
             const int r = root->property("panelRadius").toInt();
             const bool valid = w > 0 && h > 0;
+            if (!win->isVisible()) {
+                surfaceState->maskApplied = false;
+#ifdef DOCKDOCK_KWIN_BLUR
+                if (app.platformName() != QLatin1String("offscreen")
+                    && surfaceState->hasBlurState && surfaceState->blurActive) {
+                    KWindowEffects::enableBlurBehind(win, false);
+                    surfaceState->blurActive = false;
+                }
+#endif
+#ifdef Q_OS_WIN
+                if (app.platformName() != QLatin1String("offscreen")) {
+                    winPlatform.applySurface(win, outerMargin, topMargin, w, h, r, false);
+                }
+#endif
+                return;
+            }
+
             const bool geometryChanged = !surfaceState->hasGeometry
                 || surfaceState->w != w || surfaceState->h != h || surfaceState->r != r
                 || surfaceState->topMargin != topMargin
@@ -192,9 +242,7 @@ int main(int argc, char** argv) {
                 surfaceState->maskApplied = false;
             }
 
-            if (!win->isVisible()) {
-                surfaceState->maskApplied = false;
-            } else if (!surfaceState->maskApplied) {
+            if (!surfaceState->maskApplied) {
                 win->setMask(surfaceState->maskRegion);
                 surfaceState->maskApplied = true;
             }
@@ -305,11 +353,9 @@ int main(int argc, char** argv) {
     KGlobalAccel::self()->setShortcut(shortcutAction, shortcuts);
 #endif
 #ifdef DOCKDOCK_DBUS
-    Bridge bridge; bridge.show = showBar;
-    auto bus = QDBusConnection::sessionBus();
-    if (!bus.registerObject("/Launcher", &bridge, QDBusConnection::ExportAllSlots) || !bus.registerService("org.dockdock.Launcher")) {
-        qCritical() << "DockDock: D-Bus registration failed";
-        return 1;
+    bridge.show = showBar;
+    if (pendingDbusShow) {
+        showAtStart = true;
     }
 #endif
 #ifdef Q_OS_WIN

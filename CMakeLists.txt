@@ -8,7 +8,15 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 
 if(MSVC)
-  add_compile_options(/utf-8)
+  add_compile_options(/utf-8 $<$<CONFIG:Release>:/Gy> $<$<CONFIG:Release>:/Zc:inline>)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options($<$<CONFIG:Release>:-ffunction-sections> $<$<CONFIG:Release>:-fdata-sections>)
+endif()
+
+include(CheckIPOSupported)
+check_ipo_supported(RESULT DOCKDOCK_IPO_SUPPORTED OUTPUT DOCKDOCK_IPO_ERROR LANGUAGES CXX)
+if(DOCKDOCK_IPO_SUPPORTED)
+  message(STATUS "DockDock: Release LTO/IPO enabled")
 endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Quick)
